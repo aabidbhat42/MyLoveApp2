@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Crescent Moon (golden outline) -->
+    <path
+        android:pathData="M54,25C67,25,78,36,78,49C78,62,67,73,54,73C41,73,30,62,30,49C30,36,41,25,54,25M54,30C44,30,35,39,35,49C35,59,44,68,54,68C64,68,73,59,73,49C73,39,64,30,54,30Z"
+        android:fillColor="#00000000"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFD4AF37"/>
+    
+    <!-- Heart (golden outline, nested in crescent) -->
+    <path
+        android:pathData="M54,33C50,33,47,36,47,40C47,44,50,47,54,51C58,47,61,44,61,40C61,36,58,33,54,33M54,36C57,36,59,38,59,40C59,42,57,44,54,47C51,44,49,42,49,40C49,38,51,36,54,36Z"
+        android:fillColor="#00000000"
+        android:strokeWidth="2"
+        android:strokeColor="#FFD4AF37"/>
+    
+    <!-- "MY LOVE" Text -->
+    <path
+        android:pathData="M20,85 L20,95 L88,95 L88,85 Z"
+        android:fillColor="#FFD4AF37"/>
+    <path
+        android:pathData="M54,78 L48,95 L60,95 Z"
+        android:fillColor="#FFD4AF37"/>
+    
+</vector>

@@ -1,0 +1,77 @@
+package com.example.myloveapp.repository
+
+import com.example.myloveapp.data.dao.CycleDao
+import com.example.myloveapp.data.dao.MoodDao
+import com.example.myloveapp.data.dao.SymptomDao
+import com.example.myloveapp.data.models.Cycle
+import com.example.myloveapp.data.models.Mood
+import com.example.myloveapp.data.models.Symptom
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Repository for cycle tracking data
+ * Provides clean interface between ViewModel and database
+ */
+class CycleRepository(
+    private val cycleDao: CycleDao,
+    private val moodDao: MoodDao,
+    private val symptomDao: SymptomDao
+) {
+    
+    // Cycle operations
+    fun getAllCycles(): Flow<List<Cycle>> = cycleDao.getAllCycles()
+    
+    suspend fun getAllCyclesList(): List<Cycle> = cycleDao.getAllCyclesList()
+    
+    suspend fun getCurrentCycle(): Cycle? = cycleDao.getCurrentCycle()
+    
+    suspend fun getCycleById(cycleId: Long): Cycle? = cycleDao.getCycleById(cycleId)
+    
+    suspend fun insertCycle(cycle: Cycle): Long = cycleDao.insertCycle(cycle)
+    
+    suspend fun updateCycle(cycle: Cycle) = cycleDao.updateCycle(cycle)
+    
+    suspend fun deleteCycle(cycle: Cycle) = cycleDao.deleteCycle(cycle)
+    
+    suspend fun getAverageCycleLength(): Double? = cycleDao.getAverageCycleLength()
+    
+    // Mood operations
+    fun getMoodsForCycle(cycleId: Long): Flow<List<Mood>> = moodDao.getMoodsForCycle(cycleId)
+    
+    suspend fun getMoodsForCycleList(cycleId: Long): List<Mood> = moodDao.getMoodsForCycleList(cycleId)
+    
+    suspend fun getAllMoodsForTraining(): List<Mood> = moodDao.getAllMoodsForTraining()
+    
+    suspend fun getMoodOnDate(dateStart: Long, dateEnd: Long): Mood? = moodDao.getMoodOnDate(dateStart, dateEnd)
+    
+    suspend fun insertMood(mood: Mood): Long = moodDao.insertMood(mood)
+    
+    suspend fun updateMood(mood: Mood) = moodDao.updateMood(mood)
+    
+    suspend fun deleteMood(mood: Mood) = moodDao.deleteMood(mood)
+    
+    suspend fun getRecentMoods(limit: Int = 100): List<Mood> = moodDao.getRecentMoods(limit)
+    
+    // Symptom operations
+    fun getSymptomsForCycle(cycleId: Long): Flow<List<Symptom>> = symptomDao.getSymptomsForCycle(cycleId)
+    
+    suspend fun getSymptomsForCycleList(cycleId: Long): List<Symptom> = symptomDao.getSymptomsForCycleList(cycleId)
+    
+    suspend fun getSymptomsOnDate(dateStart: Long, dateEnd: Long): List<Symptom> = symptomDao.getSymptomsOnDate(dateStart, dateEnd)
+    
+    suspend fun insertSymptom(symptom: Symptom): Long = symptomDao.insertSymptom(symptom)
+    
+    suspend fun updateSymptom(symptom: Symptom) = symptomDao.updateSymptom(symptom)
+    
+    suspend fun deleteSymptom(symptom: Symptom) = symptomDao.deleteSymptom(symptom)
+    
+    /**
+     * Delete all data (for privacy/backup)
+     */
+    suspend fun deleteAllData() {
+        cycleDao.deleteAllCycles()
+        moodDao.deleteAllMoods()
+        symptomDao.deleteAllSymptoms()
+    }
+}
+

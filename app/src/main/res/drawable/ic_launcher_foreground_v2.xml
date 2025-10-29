@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Crescent Moon (left-facing, golden outline) -->
+    <path
+        android:pathData="M25,30C30,25 39,25 44,30C49,35 54,44 54,54C54,64 49,73 44,78C39,83 30,83 25,78C20,73 20,64 20,54C20,44 20,35 25,30"
+        android:fillColor="#00000000"
+        android:strokeWidth="4"
+        android:strokeColor="#FFD4AF37"/>
+    
+    <!-- Inner cutout circle -->
+    <path
+        android:pathData="M38,54C38,48 42,44 47,44C52,44 56,48 56,54C56,60 52,64 47,64C42,64 38,60 38,54"
+        android:fillColor="#FFB2E5D3"/>
+    
+    <!-- Heart Shape (golden outline) -->
+    <path
+        android:pathData="M46,40C44,37 41,37 39,39C37,41 36,43 36,46C36,50 39,53 43,57C47,53 50,50 50,46C50,43 49,41 47,39C48,38 46,40 46,40"
+        android:fillColor="#00000000"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FFD4AF37"/>
+    
+    <!-- "MY LOVE" text representation -->
+    <path
+        android:pathData="M20,78L20,85L88,85L88,78Z"
+        android:fillColor="#FFD4AF37"/>
+    
+    <!-- Accent line -->
+    <path
+        android:pathData="M24,88L84,88"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFD4AF37"/>
+    
+</vector>
