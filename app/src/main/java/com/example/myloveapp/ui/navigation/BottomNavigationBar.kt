@@ -34,6 +34,7 @@ fun BottomNavigationBar(
         NavItem("ai", "AI", Icons.Default.SmartToy),
         NavItem("islam", "Islam", Icons.Default.AutoStories),
         NavItem("mood", "Mood", Icons.Default.Favorite),
+        NavItem("menstrual", "Cycle", Icons.Default.CalendarToday),
         NavItem("photos", "Photos", Icons.Default.Collections),
         NavItem("settings", "Settings", Icons.Default.Settings)
     )
