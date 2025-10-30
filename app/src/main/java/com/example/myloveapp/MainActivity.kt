@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
         // Verify and log API key for debugging
         val apiKey = BuildConfig.DEEPSEEK_API_KEY
         Log.d("DeepSeekKeyTest", "API Key: $apiKey")
-        
+
         // Show Toast if API key is missing
         if (apiKey.isNullOrBlank()) {
             Toast.makeText(
@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
-        
+
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -433,7 +433,7 @@ fun WelcomeScreen(modifier: Modifier = Modifier, onGetStarted: () -> Unit = {}) 
     )
     {
         Text(
-            text = "Welcome Aayat",
+            text = "Welcome Abid",
             fontSize = 32.sp,
             fontWeight = FontWeight.SemiBold
         )
