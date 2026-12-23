@@ -91,9 +91,9 @@ fun DailyDuaTasbihSection() {
     val context = LocalContext.current
     var selectedDua by remember { mutableIntStateOf(0) }
     var selectedTasbih by remember { mutableIntStateOf(0) }
-    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    var activeDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     val preferences = remember { context.getSharedPreferences("daily_dhikr", Context.MODE_PRIVATE) }
-    val counterKey = "count_${today}_${tasbihOptions[selectedTasbih].label}"
+    val counterKey = "count_${activeDate}_${tasbihOptions[selectedTasbih].label}"
     var count by remember(counterKey) { mutableIntStateOf(preferences.getInt(counterKey, 0)) }
 
     Column(
@@ -142,8 +142,9 @@ fun DailyDuaTasbihSection() {
                 tasbihOptions.forEachIndexed { index, option ->
                     OutlinedButton(
                         onClick = {
+                            activeDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                             selectedTasbih = index
-                            val key = "count_${today}_${option.label}"
+                            val key = "count_${activeDate}_${option.label}"
                             count = preferences.getInt(key, 0)
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -157,15 +158,19 @@ fun DailyDuaTasbihSection() {
                 Text("Daily count · resets by date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(
                     onClick = {
-                        count += 1
-                        preferences.edit().putInt(counterKey, count).apply()
+                        activeDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        val key = "count_${activeDate}_${option.label}"
+                        count = preferences.getInt(key, 0) + 1
+                        preferences.edit().putInt(key, count).apply()
                     },
                     modifier = Modifier.fillMaxWidth().height(54.dp)
                 ) { Text("Count +1", fontSize = 17.sp) }
                 OutlinedButton(
                     onClick = {
+                        activeDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        val key = "count_${activeDate}_${option.label}"
                         count = 0
-                        preferences.edit().putInt(counterKey, 0).apply()
+                        preferences.edit().putInt(key, 0).apply()
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Reset this dhikr") }
