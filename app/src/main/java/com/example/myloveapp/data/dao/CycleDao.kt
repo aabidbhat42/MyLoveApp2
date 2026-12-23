@@ -31,6 +31,12 @@ interface CycleDao {
     ): Cycle?
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCycle(cycle: Cycle): Long
+
+    @Transaction
+    suspend fun insertCycleIfNoOverlap(cycle: Cycle): Long {
+        if (findOverlappingCycle(cycle.startDate, cycle.endDate) != null) return -1L
+        return insertCycle(cycle)
+    }
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertImportedCycle(cycle: Cycle): Long
     @Query("SELECT COUNT(*) FROM cycles WHERE legacyMenstrualId IS NOT NULL")
