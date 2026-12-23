@@ -107,6 +107,11 @@ class EncryptedLocalBackupService(
         val photoFileNames: Set<String>
     )
 
+    private data class RestoreJournal(val version: Int = 1)
+
+    private val pendingRestoreDirectory: File
+        get() = File(appContext.filesDir, "restore_pending")
+
     suspend fun exportToUri(uri: Uri, passphrase: String): LocalBackupSummary =
         withContext(Dispatchers.IO) {
             validatePassphrase(passphrase)
@@ -244,7 +249,8 @@ class EncryptedLocalBackupService(
                 }
 
                 val extracted = extractAndValidateArchive(temporaryZip, stagingPhotos)
-                replaceLocalData(extracted)
+                val pendingRestore = persistPendingRestore(extracted)
+                applyPendingRestore(pendingRestore)
 
                 val payload = extracted.payload
                 LocalBackupSummary(
@@ -262,6 +268,98 @@ class EncryptedLocalBackupService(
                 stagingPhotos.deleteRecursively()
             }
         }
+
+    /**
+     * A restore journal is written only after the complete archive has been
+     * authenticated, extracted and validated. It lets startup replay the
+     * database/photo replacement if Android kills the process mid-restore.
+     */
+    suspend fun recoverPendingRestore() = withContext(Dispatchers.IO) {
+        val pending = pendingRestoreDirectory
+        if (!pending.exists()) return@withContext
+
+        val journalFile = File(pending, "journal.json")
+        if (!journalFile.isFile) {
+            // The app can only reach this state if it was interrupted while
+            // preparing the journal. Live data has not been touched yet.
+            pending.deleteRecursively()
+            return@withContext
+        }
+        applyPendingRestore(pending)
+    }
+
+    private fun persistPendingRestore(archive: ExtractedArchive): File {
+        val pending = pendingRestoreDirectory
+        require(!pending.exists()) {
+            "A previous restore needs recovery. Restart the app before starting another restore."
+        }
+        require(pending.mkdirs()) { "Could not create the private restore journal." }
+
+        try {
+            val stagedPhotos = File(pending, "photos")
+            require(archive.photoDirectory.copyRecursively(stagedPhotos, overwrite = false)) {
+                "Could not preserve the validated photos for restore recovery."
+            }
+
+            writeDurably(
+                File(pending, "payload.json"),
+                gson.toJson(archive.payload).toByteArray(StandardCharsets.UTF_8)
+            )
+            // Write the manifest last: its presence means the journal is ready
+            // and may safely be replayed after a process or device restart.
+            writeDurably(
+                File(pending, "journal.json"),
+                gson.toJson(RestoreJournal()).toByteArray(StandardCharsets.UTF_8)
+            )
+            return pending
+        } catch (error: Exception) {
+            pending.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun writeDurably(file: File, bytes: ByteArray) {
+        FileOutputStream(file).use { output ->
+            output.write(bytes)
+            output.fd.sync()
+        }
+    }
+
+    private suspend fun applyPendingRestore(pending: File) {
+        val journalFile = File(pending, "journal.json")
+        require(journalFile.isFile && journalFile.length() in 1..4096) {
+            "The pending restore journal is missing or damaged."
+        }
+        val journal = gson.fromJson(
+            journalFile.readText(StandardCharsets.UTF_8),
+            RestoreJournal::class.java
+        ) ?: throw IllegalStateException("The pending restore journal is invalid.")
+        require(journal.version == 1) { "This pending restore journal version is unsupported." }
+
+        val payloadFile = File(pending, "payload.json")
+        require(payloadFile.isFile && payloadFile.length() in 1..MAX_JSON_BYTES) {
+            "The pending restore data is missing or exceeds its safety limit."
+        }
+        val payload = gson.fromJson(
+            payloadFile.readText(StandardCharsets.UTF_8),
+            BackupPayload::class.java
+        ) ?: throw IllegalStateException("The pending restore data is invalid.")
+
+        val stagedPhotos = File(pending, "photos")
+        require(stagedPhotos.isDirectory) { "The pending restore photo data is missing." }
+        val photoFiles = stagedPhotos.listFiles()?.filter { it.isFile } ?: emptyList()
+        require(photoFiles.size <= MAX_PHOTOS) { "The pending restore contains too many photos." }
+        val photoNames = photoFiles.map { it.name }.toSet()
+        require(photoFiles.all {
+            isSafeBackupPhotoName(it.name) && isValidBackupPhotoFile(it)
+        }) { "The pending restore contains an invalid photo." }
+        validatePayload(payload, photoNames)
+
+        replaceLocalData(
+            ExtractedArchive(payload, stagedPhotos, photoNames),
+            pending
+        )
+    }
 
     private fun decryptToTemporaryFile(uri: Uri, passphrase: String, destination: File) {
         val source = appContext.contentResolver.openInputStream(uri)
@@ -479,19 +577,44 @@ class EncryptedLocalBackupService(
         }
     }
 
-    private suspend fun replaceLocalData(archive: ExtractedArchive) {
+    private suspend fun replaceLocalData(
+        archive: ExtractedArchive,
+        pendingRestore: File
+    ) {
         val livePhotos = File(appContext.filesDir, "memories")
-        val previousPhotos = File(
-            appContext.filesDir,
-            "memories_previous_${UUID.randomUUID()}"
-        )
-        val hadPreviousPhotos = livePhotos.exists()
+        val stagedPhotos = archive.photoDirectory
+        val previousPhotos = File(pendingRestore, "previous_photos")
+        val installPhotos = File(appContext.filesDir, "memories_restore_install")
 
-        if (hadPreviousPhotos && !livePhotos.renameTo(previousPhotos)) {
-            throw IllegalStateException("Could not safely stage the existing photo collection.")
+        require(stagedPhotos.isDirectory) {
+            "The staged restore photos are missing; the original data has not been intentionally cleared."
         }
-        if (!archive.photoDirectory.renameTo(livePhotos)) {
-            if (hadPreviousPhotos) previousPhotos.renameTo(livePhotos)
+
+        // Keep the journal's validated photo copy intact. A separate install
+        // copy allows the operation to be replayed even after a process death.
+        installPhotos.deleteRecursively()
+        stagedPhotos.copyRecursively(installPhotos, overwrite = false)
+
+        if (previousPhotos.exists()) {
+            // A prior attempt already moved the original photo directory.
+            // Any live directory is the partially installed restore and can
+            // be replaced from the still-intact journal copy.
+            if (livePhotos.exists() && !livePhotos.deleteRecursively()) {
+                installPhotos.deleteRecursively()
+                throw IllegalStateException("Could not replace the interrupted photo restore.")
+            }
+        } else if (livePhotos.exists()) {
+            if (!livePhotos.renameTo(previousPhotos)) {
+                installPhotos.deleteRecursively()
+                throw IllegalStateException("Could not safely stage the existing photo collection.")
+            }
+        }
+
+        if (!installPhotos.renameTo(livePhotos)) {
+            if (previousPhotos.exists() && !livePhotos.exists()) {
+                previousPhotos.renameTo(livePhotos)
+            }
+            installPhotos.deleteRecursively()
             throw IllegalStateException("Could not install the restored photo collection.")
         }
         photoStorageService.clearBitmapCache()
@@ -515,25 +638,30 @@ class EncryptedLocalBackupService(
                 if (data.photos.isNotEmpty()) database.photoDao().insertAllPhotos(data.photos)
                 if (data.specialDates.isNotEmpty()) database.specialDateDao().insertAll(data.specialDates)
             }
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             livePhotos.deleteRecursively()
-            if (hadPreviousPhotos && !previousPhotos.renameTo(livePhotos)) {
+            if (previousPhotos.exists() && !previousPhotos.renameTo(livePhotos)) {
                 Log.e(TAG, "Could not roll back the previous photo directory after restore failure.")
             }
             photoStorageService.clearBitmapCache()
-            throw e
+            // Keep the durable journal. Startup will retry the validated
+            // replacement rather than exposing a half-restored data set.
+            throw error
         }
 
-        if (hadPreviousPhotos) previousPhotos.deleteRecursively()
-        photoStorageService.clearBitmapCache()
-
-        // The canonical backup already contains imported legacy fields. Mark
-        // the one-time importer complete so a later app launch cannot merge
-        // stale records from this device's former menstrual database.
-        appContext.getSharedPreferences("legacy_migration_state", Context.MODE_PRIVATE)
-            .edit()
+        // commit() is intentional: the legacy importer must not run after a
+        // restart between successful database replacement and journal cleanup.
+        val migrationSaved = appContext.getSharedPreferences(
+            "legacy_migration_state",
+            Context.MODE_PRIVATE
+        ).edit()
             .putBoolean("menstrual_db_import_v1_completed", true)
-            .apply()
+            .commit()
+        check(migrationSaved) { "Could not persist the restore completion marker." }
+
+        previousPhotos.deleteRecursively()
+        pendingRestore.deleteRecursively()
+        photoStorageService.clearBitmapCache()
     }
 
     private fun validatePassphrase(passphrase: String) {
