@@ -123,9 +123,15 @@ class PhotoMemoriesViewModel(
     /**
      * Get photo bitmap
      */
-    fun getPhotoBitmap(fileName: String): android.graphics.Bitmap? {
-        return photoStorageService.loadPhotoBitmap(fileName)
-    }
+    fun getPhotoBitmap(fileName: String): android.graphics.Bitmap? =
+        photoStorageService.loadPhotoBitmap(fileName)
+
+    /** Loads a smaller bitmap for the three-column gallery grid. */
+    fun getPhotoThumbnailBitmap(fileName: String): android.graphics.Bitmap? =
+        photoStorageService.loadPhotoBitmap(
+            fileName,
+            PhotoStorageService.THUMBNAIL_MAX_DIMENSION
+        )
     
     /**
      * Schedule random memory reminder notifications

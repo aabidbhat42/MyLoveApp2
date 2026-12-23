@@ -13,8 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,7 +36,6 @@ fun PhotoGalleryScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
     
     var showAddPhotoDialog by remember { mutableStateOf(false) }
     var selectedPhoto by remember { mutableStateOf<com.example.myloveapp.data.models.PhotoMemory?>(null) }
@@ -173,8 +173,13 @@ fun PhotoThumbnail(
     viewModel: PhotoMemoriesViewModel,
     onClick: () -> Unit
 ) {
-    val bitmap = remember(photo.fileName) {
-        viewModel.getPhotoBitmap(photo.fileName)
+    val bitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = photo.fileName
+    ) {
+        value = withContext(Dispatchers.IO) {
+            viewModel.getPhotoThumbnailBitmap(photo.fileName)
+        }
     }
     
     Card(
@@ -265,8 +270,13 @@ fun ViewPhotoDialog(
     onDismiss: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val bitmap = remember(photo.fileName) {
-        viewModel.getPhotoBitmap(photo.fileName)
+    val bitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = photo.fileName
+    ) {
+        value = withContext(Dispatchers.IO) {
+            viewModel.getPhotoBitmap(photo.fileName)
+        }
     }
     val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
     var editingCaption by remember { mutableStateOf(false) }
