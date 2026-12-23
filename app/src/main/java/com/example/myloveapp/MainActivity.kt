@@ -281,6 +281,13 @@ fun AppContent() {
                     modifier = Modifier.padding(innerPadding)
                 )
             }
+            "api_key" -> {
+                ApiKeySettingsScreen(
+                    repository = repository,
+                    onBack = { subScreen = null },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
             "quran_list" -> {
                 com.example.myloveapp.ui.quran.SurahListScreen(
                     viewModel = quranViewModel,
@@ -384,12 +391,10 @@ fun AppContent() {
                             )
                         }
                         "settings" -> {
-                            ApiKeySettingsScreen(
-                                repository = repository,
-                                onBack = { 
-                                    currentScreen = "home"
-                                    viewModel.refreshApiKeyStatus()
-                                },
+                            com.example.myloveapp.ui.settings.SettingsHubScreen(
+                                onNotificationsClick = { subScreen = "notifications" },
+                                onSleepClick = { subScreen = "sleep" },
+                                onApiKeyClick = { subScreen = "api_key" },
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
