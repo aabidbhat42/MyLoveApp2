@@ -18,7 +18,22 @@ class LegacyMenstrualDataImporter(
     data class Result(val imported: Int, val skippedInvalidDates: Int, val alreadyImported: Int)
 
     suspend fun importExistingRecords(): Result {
+        val migrationPreferences = context.getSharedPreferences(
+            "legacy_migration_state",
+            Context.MODE_PRIVATE
+        )
+        val importCompletedKey = "menstrual_db_import_v1_completed"
+        if (migrationPreferences.getBoolean(importCompletedKey, false)) {
+            return Result(imported = 0, skippedInvalidDates = 0, alreadyImported = 0)
+        }
+
         val sourceRecords = MenstrualDatabase.getDatabase(context).menstrualCycleDao().getAllCyclesList()
+        // Do not mark an empty source as complete. This allows a later retry if
+        // the legacy database is populated after the first app launch.
+        if (sourceRecords.isEmpty()) {
+            return Result(imported = 0, skippedInvalidDates = 0, alreadyImported = 0)
+        }
+
         var inserted = 0
         var skipped = 0
         var alreadyPresent = 0
@@ -49,6 +64,11 @@ class LegacyMenstrualDataImporter(
                 }
             }
         }
+        // Mark only after the target transaction succeeds. This prevents a
+        // cleared target database from silently restoring records that the
+        // user previously chose to remove. A crash before this write is safe:
+        // the unique legacy IDs make the next import attempt idempotent.
+        migrationPreferences.edit().putBoolean(importCompletedKey, true).apply()
         return Result(inserted, skipped, alreadyPresent)
     }
 
