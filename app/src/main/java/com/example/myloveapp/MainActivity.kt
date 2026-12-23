@@ -102,6 +102,7 @@ fun AppContent() {
     }
     
     var showWelcome by remember { mutableStateOf(true) }
+    var startupReady by remember { mutableStateOf(false) }
     var currentScreen by remember { mutableStateOf("home") } // "home", "islam", "mood", "photos", "settings"
     var selectedSurah by remember { mutableStateOf<com.example.myloveapp.models.QuranSurah?>(null) }
     // Sub-navigation states (screens that don't show bottom nav)
@@ -122,6 +123,9 @@ fun AppContent() {
                 "Previous cycle records could not be imported. Original data remains intact.",
                 Toast.LENGTH_LONG
             ).show()
+        } finally {
+            // Do not allow restore or other database actions to race the one-time import.
+            startupReady = true
         }
     }
     val cycleRepository = remember { 
@@ -235,6 +239,22 @@ fun AppContent() {
             }
         }
     ) { innerPadding ->
+        // Wait for the one-time legacy import before exposing database-backed screens.
+        if (!startupReady) {
+            Column(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                androidx.compose.material3.CircularProgressIndicator()
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Preparing your private data…")
+            }
+            return@Scaffold
+        }
+
         // Welcome screen
         if (showWelcome) {
             WelcomeScreen(
