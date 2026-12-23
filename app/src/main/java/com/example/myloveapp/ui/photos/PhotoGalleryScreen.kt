@@ -182,14 +182,16 @@ fun PhotoThumbnail(
         }
     }
     
+    val loadedBitmap = bitmap
+
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier.aspectRatio(1f)
     ) {
-        if (bitmap != null) {
+        if (loadedBitmap != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = loadedBitmap.asImageBitmap(),
                 contentDescription = photo.caption.takeIf { it.isNotEmpty() } ?: "Photo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -278,6 +280,7 @@ fun ViewPhotoDialog(
             viewModel.getPhotoBitmap(photo.fileName)
         }
     }
+    val loadedBitmap = bitmap
     val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
     var editingCaption by remember { mutableStateOf(false) }
     var newCaption by remember { mutableStateOf(photo.caption) }
@@ -290,9 +293,9 @@ fun ViewPhotoDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (bitmap != null) {
+                if (loadedBitmap != null) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = loadedBitmap.asImageBitmap(),
                         contentDescription = photo.caption,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
