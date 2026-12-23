@@ -242,8 +242,8 @@ fun VerseCard(
                     }
                     
                     // Audio play button
-                    val audioUrl = ayah.audio 
-                        ?: "https://cdn.islamic.network/quran/audio-surah/128/$surahNumber/${ayah.numberInSurah}.mp3"
+                    val audioUrl = ayah.audio
+                        ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.number}.mp3"
                     
                     IconButton(
                         onClick = {
