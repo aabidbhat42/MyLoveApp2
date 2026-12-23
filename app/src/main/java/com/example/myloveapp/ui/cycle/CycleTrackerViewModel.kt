@@ -96,8 +96,11 @@ class CycleTrackerViewModel(
     fun logPeriodStart(startDate: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
             try {
-                val now = System.currentTimeMillis()
-                if (startDate > now) {
+                val today = java.time.Instant.now()
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val selectedStartDate = java.time.Instant.ofEpochMilli(startDate)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                if (selectedStartDate.isAfter(today)) {
                     _uiState.value = _uiState.value.copy(
                         error = "Period start date cannot be in the future."
                     )
@@ -148,13 +151,19 @@ class CycleTrackerViewModel(
                     )
                     return@launch
                 }
-                if (endDate > System.currentTimeMillis()) {
+                val today = java.time.Instant.now()
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val selectedEndDate = java.time.Instant.ofEpochMilli(endDate)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val selectedStartDate = java.time.Instant.ofEpochMilli(currentCycle.startDate)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                if (selectedEndDate.isAfter(today)) {
                     _uiState.value = _uiState.value.copy(
                         error = "Period end date cannot be in the future."
                     )
                     return@launch
                 }
-                if (endDate < currentCycle.startDate) {
+                if (selectedEndDate.isBefore(selectedStartDate)) {
                     _uiState.value = _uiState.value.copy(
                         error = "Period end date cannot be before its start date."
                     )
