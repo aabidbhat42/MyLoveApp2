@@ -128,10 +128,15 @@ class NotificationScheduler(private val context: Context) {
      */
     suspend fun schedulePrayerNotifications(
         prayerTimeService: PrayerTimeService,
-        latitude: Double = 0.0,
-        longitude: Double = 0.0
+        city: String,
+        country: String,
+        method: Int = 1,
+        school: Int = 1
     ) {
-        val prayerTimes = prayerTimeService.getPrayerTimes(latitude, longitude)
+        val prayerTimes = prayerTimeService.getPrayerTimesForCity(city, country, method, school)
+        if (prayerTimes.isEmpty()) {
+            throw IllegalStateException("No prayer times returned for $city, $country. Check the location spelling and try again.")
+        }
         
         prayerTimes.forEach { prayerTime ->
             val preference = NotificationPreference(
