@@ -39,6 +39,9 @@ import com.example.myloveapp.services.NotificationScheduler
 import com.example.myloveapp.services.PrayerTimeService
 import android.widget.Toast
 import com.example.myloveapp.data.database.CycleDatabase
+import com.example.myloveapp.menstrual.LegacyMenstrualDataImporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.myloveapp.repository.CycleRepository
 import com.example.myloveapp.services.CycleTrackerService
 import com.example.myloveapp.services.MoodPredictionService
@@ -106,6 +109,21 @@ fun AppContent() {
     
     // Cycle tracker services
     val cycleDatabase = remember { CycleDatabase.getDatabase(context) }
+
+    // Import legacy records without deleting the original database.
+    LaunchedEffect(cycleDatabase) {
+        try {
+            withContext(Dispatchers.IO) {
+                LegacyMenstrualDataImporter(context, cycleDatabase).importExistingRecords()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                "Previous cycle records could not be imported. Original data remains intact.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
     val cycleRepository = remember { 
         CycleRepository(
             cycleDatabase.cycleDao(),
