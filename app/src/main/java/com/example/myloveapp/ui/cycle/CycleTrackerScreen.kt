@@ -681,14 +681,14 @@ fun HistoryTab(
                             else -> "Not recorded"
                         }
                         Text(text = "Flow: $flowLabel", fontSize = 13.sp)
-                        cycle.legacyMood?.takeIf { it.isNotBlank() }?.let {
-                            Text(text = "Mood: $it", fontSize = 13.sp)
+                        LegacyRecordFormatter.formatMood(cycle.legacyMood)?.let { mood ->
+                            Text(text = "Mood: $mood", fontSize = 13.sp)
                         }
-                        cycle.legacySymptomsJson?.takeIf { it.isNotBlank() && it != "[]" }?.let {
-                            Text(text = "Recorded symptoms: ${it.take(500)}", fontSize = 13.sp)
+                        LegacyRecordFormatter.formatSymptoms(cycle.legacySymptomsJson)?.let { symptoms ->
+                            Text(text = "Symptoms: $symptoms", fontSize = 13.sp)
                         }
-                        cycle.legacyNotes?.takeIf { it.isNotBlank() }?.let {
-                            Text(text = "Notes: $it", fontSize = 13.sp)
+                        cycle.legacyNotes?.trim()?.takeIf { it.isNotEmpty() }?.let { notes ->
+                            Text(text = "Notes: $notes", fontSize = 13.sp)
                         }
                     }
                 }
