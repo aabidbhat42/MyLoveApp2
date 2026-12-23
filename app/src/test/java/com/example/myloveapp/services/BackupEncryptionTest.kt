@@ -156,6 +156,19 @@ class BackupEncryptionTest {
 
 
     @Test
+    fun backupPhotoDimensionsAcceptNormalImageSizes() {
+        assertTrue(isValidBackupPhotoDimensions(4032, 3024))
+        assertTrue(isValidBackupPhotoDimensions(1, 1))
+    }
+
+    @Test
+    fun backupPhotoDimensionsRejectInvalidOrExtremeSizes() {
+        org.junit.Assert.assertFalse(isValidBackupPhotoDimensions(0, 100))
+        org.junit.Assert.assertFalse(isValidBackupPhotoDimensions(100, -1))
+        org.junit.Assert.assertFalse(isValidBackupPhotoDimensions(30_001, 100))
+    }
+
+    @Test
     fun backupPhotoNameAcceptsSafeSinglePathSegments() {
         assertTrue(isSafeBackupPhotoName("photo_2026-12-23.jpg"))
         assertTrue(isSafeBackupPhotoName("memory-01.webp"))
