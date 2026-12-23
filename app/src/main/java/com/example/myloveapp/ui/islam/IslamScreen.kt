@@ -169,7 +169,11 @@ fun IslamScreen(
         Spacer(modifier = Modifier.height(16.dp))
         
         Spacer(modifier = Modifier.height(16.dp))
-        
+
+        DailyDuaTasbihSection()
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         // Bedtime Verse Feature
         BedtimeVerseSection(
             quranService = remember { QuranService() },
