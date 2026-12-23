@@ -7,6 +7,7 @@ import com.example.myloveapp.data.models.PhotoMemory
 import com.example.myloveapp.repository.PhotoRepository
 import com.example.myloveapp.services.PhotoStorageService
 import com.example.myloveapp.services.MemoryNotificationService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -19,19 +20,15 @@ class PhotoMemoriesViewModel(
     private val photoStorageService: PhotoStorageService,
     private val memoryNotificationService: MemoryNotificationService
 ) : ViewModel() {
-    
-    // UI State
+
     private val _uiState = MutableStateFlow(PhotoMemoriesUiState())
     val uiState: StateFlow<PhotoMemoriesUiState> = _uiState.asStateFlow()
-    
+
     init {
         observePhotos()
         scheduleMemoryReminders()
     }
-    
-    /**
-     * Observe all photo memories
-     */
+
     private fun observePhotos() {
         viewModelScope.launch {
             photoRepository.getAllPhotos().collect { photos ->
@@ -39,17 +36,17 @@ class PhotoMemoriesViewModel(
             }
         }
     }
-    
-    /**
-     * Add a new photo memory
-     */
+
+    /** Copies and validates the selected image away from the main thread. */
     fun addPhoto(uri: Uri, caption: String, location: String? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             var savedFileName: String? = null
             try {
                 savedFileName = photoStorageService.savePhotoFromUri(uri)
                 if (savedFileName == null) {
-                    _uiState.value = _uiState.value.copy(error = "Failed to save photo")
+                    _uiState.value = _uiState.value.copy(
+                        error = "Could not import this image. Choose a valid image smaller than 100 MB."
+                    )
                     return@launch
                 }
 
@@ -62,7 +59,6 @@ class PhotoMemoriesViewModel(
                     location = location
                 )
                 photoRepository.insertPhoto(photoMemory)
-
                 _uiState.value = _uiState.value.copy(
                     successMessage = "Photo added successfully"
                 )
@@ -71,58 +67,42 @@ class PhotoMemoriesViewModel(
                 // does not become an invisible orphan in private storage.
                 savedFileName?.let { photoStorageService.deletePhotoFile(it) }
                 _uiState.value = _uiState.value.copy(
-                    error = "Error adding photo: ${e.message}"
+                    error = "Error adding photo: ${e.message ?: "unknown error"}"
                 )
             }
         }
     }
 
-    /**
-     * Update photo caption
-     */
     fun updatePhotoCaption(photo: PhotoMemory, newCaption: String) {
         viewModelScope.launch {
             try {
-                val updated = photo.copy(caption = newCaption)
-                photoRepository.updatePhoto(updated)
-                
-                _uiState.value = _uiState.value.copy(
-                    successMessage = "Caption updated"
-                )
+                photoRepository.updatePhoto(photo.copy(caption = newCaption))
+                _uiState.value = _uiState.value.copy(successMessage = "Caption updated")
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
-                    error = "Error updating caption: ${e.message}"
+                    error = "Error updating caption: ${e.message ?: "unknown error"}"
                 )
             }
         }
     }
-    
-    /**
-     * Delete photo memory
-     */
+
     fun deletePhoto(photo: PhotoMemory) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
-                // Delete file
-                photoStorageService.deletePhotoFile(photo.fileName)
-                
-                // Delete database entry
+                // Preserve the database row if the file cannot be deleted.
+                if (!photoStorageService.deletePhotoFile(photo.fileName)) {
+                    throw IllegalStateException("Could not delete the photo file")
+                }
                 photoRepository.deletePhoto(photo)
-                
-                _uiState.value = _uiState.value.copy(
-                    successMessage = "Photo deleted"
-                )
+                _uiState.value = _uiState.value.copy(successMessage = "Photo deleted")
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
-                    error = "Error deleting photo: ${e.message}"
+                    error = "Error deleting photo: ${e.message ?: "unknown error"}"
                 )
             }
         }
     }
-    
-    /**
-     * Get photo bitmap
-     */
+
     fun getPhotoBitmap(fileName: String): android.graphics.Bitmap? =
         photoStorageService.loadPhotoBitmap(fileName)
 
@@ -132,10 +112,7 @@ class PhotoMemoriesViewModel(
             fileName,
             PhotoStorageService.THUMBNAIL_MAX_DIMENSION
         )
-    
-    /**
-     * Schedule random memory reminder notifications
-     */
+
     private fun scheduleMemoryReminders() {
         viewModelScope.launch {
             try {
@@ -144,32 +121,25 @@ class PhotoMemoriesViewModel(
                     memoryNotificationService.scheduleRandomMemoryReminders()
                 }
             } catch (e: Exception) {
-                android.util.Log.e("PhotoMemoriesViewModel", "Error scheduling reminders: ${e.message}")
+                android.util.Log.e(
+                    "PhotoMemoriesViewModel",
+                    "Error scheduling reminders: ${e.message}"
+                )
             }
         }
     }
-    
-    /**
-     * Clear error message
-     */
+
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }
-    
-    /**
-     * Clear success message
-     */
+
     fun clearSuccessMessage() {
         _uiState.value = _uiState.value.copy(successMessage = null)
     }
 }
 
-/**
- * UI State for photo memories
- */
 data class PhotoMemoriesUiState(
     val photos: List<PhotoMemory> = emptyList(),
     val error: String? = null,
     val successMessage: String? = null
 )
-
