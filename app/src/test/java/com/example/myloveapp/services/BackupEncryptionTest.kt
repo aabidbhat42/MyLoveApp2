@@ -154,5 +154,29 @@ class BackupEncryptionTest {
         assertTrue(runCatching { wrongPasswordCipher.doFinal() }.isFailure)
     }
 
+
+    @Test
+    fun backupPhotoNameAcceptsSafeSinglePathSegments() {
+        assertTrue(isSafeBackupPhotoName("photo_2026-12-23.jpg"))
+        assertTrue(isSafeBackupPhotoName("memory-01.webp"))
+    }
+
+    @Test
+    fun backupPhotoNameRejectsPathTraversalAndNestedPaths() {
+        listOf(
+            "../outside.jpg",
+            "..",
+            ".",
+            "photos/nested.jpg",
+            "folder\\\\outside.jpg",
+            "/absolute.jpg",
+            " spaced.jpg"
+        ).forEach { name ->
+            org.junit.Assert.assertFalse(
+                "Expected unsafe photo name to be rejected: $name",
+                isSafeBackupPhotoName(name)
+            )
+        }
+    }
 }
 
