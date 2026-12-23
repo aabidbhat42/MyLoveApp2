@@ -57,6 +57,7 @@ import com.example.myloveapp.ui.sleep.SleepTrackerViewModel
 import com.example.myloveapp.ui.sleep.SleepTrackerScreen
 import com.example.myloveapp.repository.PhotoRepository
 import com.example.myloveapp.services.PhotoStorageService
+import com.example.myloveapp.services.EncryptedLocalBackupService
 import com.example.myloveapp.services.MemoryNotificationService
 import com.example.myloveapp.ui.photos.PhotoMemoriesViewModel
 import com.example.myloveapp.ui.photos.PhotoGalleryScreen
@@ -103,6 +104,8 @@ fun AppContent() {
     
     var showWelcome by remember { mutableStateOf(true) }
     var startupReady by remember { mutableStateOf(false) }
+    var startupError by remember { mutableStateOf<String?>(null) }
+    var startupRetryKey by remember { mutableStateOf(0) }
     var currentScreen by remember { mutableStateOf("home") } // "home", "islam", "mood", "photos", "settings"
     var selectedSurah by remember { mutableStateOf<com.example.myloveapp.models.QuranSurah?>(null) }
     // Sub-navigation states (screens that don't show bottom nav)
@@ -111,21 +114,23 @@ fun AppContent() {
     // Cycle tracker services
     val cycleDatabase = remember { CycleDatabase.getDatabase(context) }
 
-    // Import legacy records without deleting the original database.
-    LaunchedEffect(cycleDatabase) {
+    // Recover an interrupted encrypted restore before importing legacy data
+    // or exposing any database-backed screen.
+    LaunchedEffect(cycleDatabase, startupRetryKey) {
+        startupReady = false
+        startupError = null
         try {
             withContext(Dispatchers.IO) {
+                val photoStorage = PhotoStorageService(context)
+                EncryptedLocalBackupService(context, cycleDatabase, photoStorage)
+                    .recoverPendingRestore()
                 LegacyMenstrualDataImporter(context, cycleDatabase).importExistingRecords()
             }
-        } catch (_: Exception) {
-            Toast.makeText(
-                context,
-                "Previous cycle records could not be imported. Original data remains intact.",
-                Toast.LENGTH_LONG
-            ).show()
-        } finally {
-            // Do not allow restore or other database actions to race the one-time import.
             startupReady = true
+        } catch (error: Exception) {
+            startupError = error.message
+                ?: "Private data could not be prepared safely. Your existing files have been preserved."
+            Toast.makeText(context, startupError, Toast.LENGTH_LONG).show()
         }
     }
     val cycleRepository = remember { 
@@ -248,9 +253,19 @@ fun AppContent() {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                androidx.compose.material3.CircularProgressIndicator()
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Preparing your private data…")
+                if (startupError == null) {
+                    androidx.compose.material3.CircularProgressIndicator()
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Preparing your private data…")
+                } else {
+                    Text("Your private data needs attention before the app can continue.")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(startupError.orEmpty())
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = { startupRetryKey++ }) {
+                        Text("Retry recovery")
+                    }
+                }
             }
             return@Scaffold
         }
