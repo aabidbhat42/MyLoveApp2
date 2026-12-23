@@ -44,6 +44,14 @@ data class LocalBackupSummary(
 )
 
 /**
+ * Backup photo names are deliberately restricted to a single safe path
+ * segment. This prevents traversal and nested paths during ZIP extraction.
+ */
+internal fun isSafeBackupPhotoName(fileName: String): Boolean =
+    fileName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) &&
+        fileName != "." && fileName != ".."
+
+/**
  * Exports the app's local records and private memory photos to a password-
  * protected AES-256-GCM archive. Restore validates and stages the complete
  * archive before replacing the current database and photo directory.
@@ -342,7 +350,7 @@ class EncryptedLocalBackupService(
 
                     entry.name.startsWith("photos/") -> {
                         val fileName = entry.name.removePrefix("photos/")
-                        require(isSafePhotoName(fileName)) {
+                        require(isSafeBackupPhotoName(fileName)) {
                             "The backup contains an invalid photo filename."
                         }
                         require(extractedPhotoNames.add(fileName)) {
@@ -516,10 +524,6 @@ class EncryptedLocalBackupService(
             "Use a backup password with at least 12 characters."
         }
     }
-
-    private fun isSafePhotoName(fileName: String): Boolean =
-        fileName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) &&
-            fileName != "." && fileName != ".."
 
     private fun copyWithLimit(input: InputStream, output: OutputStream, limit: Long): Long {
         val buffer = ByteArray(32 * 1024)
