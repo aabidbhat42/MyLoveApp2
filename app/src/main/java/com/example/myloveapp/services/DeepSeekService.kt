@@ -156,7 +156,7 @@ class DeepSeekService() {
                 // Handle other HTTP errors (log them and throw exceptions)
                 if (!response.isSuccessful) {
                     // Log error for debugging (except 402 which is handled above)
-                    Log.e("DeepSeekService", "API Error: HTTP ${response.code} - $responseBody")
+                    Log.e("DeepSeekService", "API Error: HTTP ${response.code}")
                     handleApiError(response.code, responseBody)
                 }
                 
@@ -177,11 +177,11 @@ class DeepSeekService() {
                 
             } catch (e: DeepSeekApiException) {
                 // Log and re-throw API exceptions as-is
-                Log.e("DeepSeekService", "API Exception: ${e.javaClass.simpleName} - ${e.message}")
+                Log.e("DeepSeekService", "API request failed: ${e.javaClass.simpleName}")
                 throw e
             } catch (e: Exception) {
                 // Log and wrap other exceptions
-                Log.e("DeepSeekService", "Unexpected error: ${e.message}", e)
+                Log.e("DeepSeekService", "Unexpected request failure: ${e.javaClass.simpleName}")
                 throw DeepSeekApiException.NetworkException(
                     "Failed to get response from DeepSeek API: ${e.message ?: "Unknown error"}"
                 )
