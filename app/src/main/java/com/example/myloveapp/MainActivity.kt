@@ -124,14 +124,26 @@ fun AppContent() {
                 val photoStorage = PhotoStorageService(context)
                 EncryptedLocalBackupService(context, cycleDatabase, photoStorage)
                     .recoverPendingRestore()
-                LegacyMenstrualDataImporter(context, cycleDatabase).importExistingRecords()
             }
-            startupReady = true
         } catch (error: Exception) {
             startupError = error.message
                 ?: "Private data could not be prepared safely. Your existing files have been preserved."
-            Toast.makeText(context, startupError, Toast.LENGTH_LONG).show()
+            Toast.makeText(context, startupError.orEmpty(), Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
         }
+
+        try {
+            withContext(Dispatchers.IO) {
+                LegacyMenstrualDataImporter(context, cycleDatabase).importExistingRecords()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                "Previous cycle records could not be imported. Original data remains intact.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        startupReady = true
     }
     val cycleRepository = remember { 
         CycleRepository(
