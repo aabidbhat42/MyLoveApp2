@@ -308,10 +308,14 @@ class EncryptedLocalBackupService(
             )
             // Write the manifest last: its presence means the journal is ready
             // and may safely be replayed after a process or device restart.
+            val journalTemporary = File(pending, "journal.tmp")
             writeDurably(
-                File(pending, "journal.json"),
+                journalTemporary,
                 gson.toJson(RestoreJournal()).toByteArray(StandardCharsets.UTF_8)
             )
+            require(journalTemporary.renameTo(File(pending, "journal.json"))) {
+                "Could not commit the private restore journal."
+            }
             return pending
         } catch (error: Exception) {
             pending.deleteRecursively()
