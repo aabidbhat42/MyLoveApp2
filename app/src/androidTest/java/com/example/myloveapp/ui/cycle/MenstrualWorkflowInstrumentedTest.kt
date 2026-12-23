@@ -51,10 +51,7 @@ class MenstrualWorkflowInstrumentedTest {
 
         compose.onNodeWithText("Choose period start date").performClick()
         val day = LocalDate.now().dayOfMonth.toString()
-        compose.onAllNodes(
-            hasText(day) and hasClickAction(),
-            useUnmergedTree = true
-        )[0].performClick()
+        compose.onAllNodes(hasText(day) and hasClickAction())[0].performClick()
         compose.onNodeWithText("OK").performClick()
 
         compose.onNodeWithText("Usual cycle length (10–90 days)")

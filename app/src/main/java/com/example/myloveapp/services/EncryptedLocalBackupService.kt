@@ -406,7 +406,7 @@ class EncryptedLocalBackupService(
         require(photoFiles.all {
             isSafeBackupPhotoName(it.name) && isValidBackupPhotoFile(it)
         }) { "The pending restore contains an invalid photo." }
-        validatePayload(payload, photoNames)
+        validatePayload(payload, photoNames, payload.formatVersion)
 
         replaceLocalData(
             ExtractedArchive(payload, stagedPhotos, photoNames),
