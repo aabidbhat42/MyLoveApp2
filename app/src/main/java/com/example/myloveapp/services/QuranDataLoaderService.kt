@@ -274,8 +274,12 @@ class QuranDataLoaderService(private val context: Context) {
                 // For /quran/quran-uthmani, ayahs should also be directly in surah
                 val englishAyahsList = surahMap["ayahs"] as? List<*> ?: emptyList<Any>()
                 
-                val arabicAyahsList = arabicSurahMap?.get("ayahs") as? List<*>
-                
+                val arabicAyahsList = arabicSurahMap?.get("ayahs") as? List<*> ?: return null
+                if (englishAyahsList.size != numberOfAyahs || arabicAyahsList.size != numberOfAyahs) {
+                    Log.e(TAG, "Ayah count mismatch for Surah " + number)
+                    return null
+                }
+
                 val ayahs = mutableListOf<QuranAyah>()
                 
                 // Combine Arabic and English ayahs
@@ -293,6 +297,11 @@ class QuranDataLoaderService(private val context: Context) {
                     var arabicText = ""
                     if (arabicAyahsList != null && index < arabicAyahsList.size) {
                         val arabicAyahMap = arabicAyahsList[index] as? Map<*, *>
+                        val arabicAyahNumber = (arabicAyahMap?.get("numberInSurah") as? Number)?.toInt()
+                        if (arabicAyahNumber != ayahNumberInSurah) {
+                            Log.e(TAG, "Arabic/translation ayah order mismatch in Surah " + number)
+                            return null
+                        }
                         arabicText = arabicAyahMap?.get("text") as? String ?: ""
                     }
                     
