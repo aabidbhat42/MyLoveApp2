@@ -14,7 +14,7 @@ import java.util.Calendar
  * 
  * Features:
  * - Sleep reminder notifications
- * - Wake alarm with custom messages
+ * - Daily wake reminder with custom messages
  * - Adaptive scheduling based on learned habits
  */
 class SleepService(private val context: Context) {
