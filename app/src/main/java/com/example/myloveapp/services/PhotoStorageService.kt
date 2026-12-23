@@ -9,6 +9,7 @@ import android.util.LruCache
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.max
 
 /**
  * Stores memory photos in app-private storage and decodes bounded, cached
@@ -54,18 +55,19 @@ class PhotoStorageService(private val context: Context) {
             }
 
             val fileName = "${UUID.randomUUID()}.jpg"
-            destination = File(photosDir, fileName)
+            val outputFile = File(photosDir, fileName)
+            destination = outputFile
             val input = context.contentResolver.openInputStream(uri) ?: return null
 
             input.use { source ->
-                FileOutputStream(destination).use { output ->
+                FileOutputStream(outputFile).use { output ->
                     source.copyTo(output)
                     output.fd.sync()
                 }
             }
 
-            if (!destination.isFile || destination.length() == 0L) {
-                destination.delete()
+            if (!outputFile.isFile || outputFile.length() == 0L) {
+                outputFile.delete()
                 return null
             }
 
@@ -188,11 +190,11 @@ internal fun calculatePhotoInSampleSize(
     if (sourceWidth <= 0 || sourceHeight <= 0 || maxDimension <= 0) return 1
 
     var sampleSize = 1
-    while (sampleSize <= (1 shl 29)) {
-        val nextSample = sampleSize * 2
-        val nextLongestEdge = max(sourceWidth / nextSample, sourceHeight / nextSample)
-        if (nextLongestEdge < maxDimension) break
-        sampleSize = nextSample
+    while (
+        sampleSize < (1 shl 30) &&
+        max(sourceWidth / sampleSize, sourceHeight / sampleSize) > maxDimension
+    ) {
+        sampleSize *= 2
     }
     return sampleSize
 }

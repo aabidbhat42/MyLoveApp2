@@ -45,38 +45,38 @@ class PhotoMemoriesViewModel(
      */
     fun addPhoto(uri: Uri, caption: String, location: String? = null) {
         viewModelScope.launch {
+            var savedFileName: String? = null
             try {
-                // Save photo file
-                val fileName = photoStorageService.savePhotoFromUri(uri)
-                if (fileName == null) {
-                    _uiState.value = _uiState.value.copy(
-                        error = "Failed to save photo"
-                    )
+                savedFileName = photoStorageService.savePhotoFromUri(uri)
+                if (savedFileName == null) {
+                    _uiState.value = _uiState.value.copy(error = "Failed to save photo")
                     return@launch
                 }
-                
-                // Create photo memory entry
+
+                val now = Calendar.getInstance().timeInMillis
                 val photoMemory = PhotoMemory(
-                    fileName = fileName,
+                    fileName = savedFileName,
                     caption = caption,
-                    dateAdded = Calendar.getInstance().timeInMillis,
-                    dateTaken = Calendar.getInstance().timeInMillis, // Use current time as default
+                    dateAdded = now,
+                    dateTaken = now,
                     location = location
                 )
-                
                 photoRepository.insertPhoto(photoMemory)
-                
+
                 _uiState.value = _uiState.value.copy(
                     successMessage = "Photo added successfully"
                 )
             } catch (e: Exception) {
+                // If inserting metadata fails, remove the copied file so it
+                // does not become an invisible orphan in private storage.
+                savedFileName?.let { photoStorageService.deletePhotoFile(it) }
                 _uiState.value = _uiState.value.copy(
                     error = "Error adding photo: ${e.message}"
                 )
             }
         }
     }
-    
+
     /**
      * Update photo caption
      */
