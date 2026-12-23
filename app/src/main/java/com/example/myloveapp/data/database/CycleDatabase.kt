@@ -53,7 +53,6 @@ abstract class CycleDatabase : RoomDatabase() {
                     CycleDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .fallbackToDestructiveMigration() // For development - removes in production
                     .build()
                 INSTANCE = instance
                 instance
