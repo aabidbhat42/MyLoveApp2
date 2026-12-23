@@ -201,7 +201,7 @@ class SleepTrackerViewModel(
     fun scheduleWakeAlarm(hour: Int, minute: Int, message: String) {
         sleepService.scheduleWakeAlarm(hour, minute, message)
         _uiState.value = _uiState.value.copy(
-            successMessage = "Wake alarm scheduled for ${String.format("%02d:%02d", hour, minute)}"
+            successMessage = "Wake reminder scheduled for ${String.format("%02d:%02d", hour, minute)}"
         )
     }
     
@@ -218,7 +218,7 @@ class SleepTrackerViewModel(
      */
     fun cancelWakeAlarm() {
         sleepService.cancelWakeAlarm()
-        _uiState.value = _uiState.value.copy(successMessage = "Wake alarm cancelled")
+        _uiState.value = _uiState.value.copy(successMessage = "Wake reminder cancelled")
     }
     
     /**

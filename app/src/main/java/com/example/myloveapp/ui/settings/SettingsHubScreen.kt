@@ -63,6 +63,34 @@ fun SettingsHubScreen(
             icon = Icons.Default.Key,
             onClick = onApiKeyClick
         )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Privacy and storage", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Cycle, mood, symptom and sleep records, along with saved memory photos, are kept in this app's private storage. Android automatic backup is disabled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "There is not yet an in-app export or restore option. Clearing app data or uninstalling the app can permanently remove these records.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Optional AI chat sends the messages and conversation history you submit to DeepSeek's API. Avoid sharing information you do not want sent to that service.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 

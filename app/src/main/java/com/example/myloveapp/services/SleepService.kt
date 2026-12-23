@@ -118,7 +118,7 @@ class SleepService(private val context: Context) {
                 pendingIntent
             )
             
-            Log.d(TAG, "Wake alarm scheduled for ${calendar.time}")
+            Log.d(TAG, "Wake reminder scheduled for ${calendar.time}")
         } catch (e: Exception) {
             Log.e(TAG, "Error scheduling wake alarm: ${e.message}", e)
         }
@@ -160,7 +160,7 @@ class SleepService(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             alarmManager?.cancel(pendingIntent)
-            Log.d(TAG, "Wake alarm cancelled")
+            Log.d(TAG, "Wake reminder cancelled")
         } catch (e: Exception) {
             Log.e(TAG, "Error cancelling wake alarm: ${e.message}", e)
         }
