@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import com.example.myloveapp.data.api.DeepSeekApiService
 import com.example.myloveapp.data.model.DeepSeekMessage
 import com.example.myloveapp.data.model.DeepSeekRequest
-import com.example.myloveapp.util.EnvHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import retrofit2.Retrofit
@@ -39,16 +38,7 @@ class DeepSeekRepository(context: Context) {
     
     private val apiService: DeepSeekApiService = retrofit.create(DeepSeekApiService::class.java)
     
-    fun getApiKey(): String? {
-        // First, try to get from .env file (for development/secure storage)
-        val envApiKey = EnvHelper.getDeepSeekApiKey()
-        if (!envApiKey.isNullOrBlank() && envApiKey != "your_api_key_here") {
-            return envApiKey
-        }
-        
-        // Fall back to SharedPreferences (for runtime configuration)
-        return sharedPrefs.getString(KEY_API_KEY, null)
-    }
+    fun getApiKey(): String? = sharedPrefs.getString(KEY_API_KEY, null)
     
     fun saveApiKey(apiKey: String) {
         sharedPrefs.edit().putString(KEY_API_KEY, apiKey).apply()
