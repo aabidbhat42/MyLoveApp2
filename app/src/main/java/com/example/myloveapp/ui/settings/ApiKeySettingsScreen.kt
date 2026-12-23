@@ -153,9 +153,9 @@ fun ApiKeySettingsScreen(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                     )
                     Text(
-                        text = "Your key is saved in this app's private storage on this device. " +
-                                "It is sent to DeepSeek when you use the AI chat. " +
-                                "Do not use a key that you cannot afford to expose; a production app should call DeepSeek through a secure backend.",
+                        text = "Your key is encrypted with a key held by Android Keystore and stored in this app's private storage. " +
+                                "It is sent to DeepSeek when you use AI chat. " +
+                                "Device encryption does not protect against every compromised-device or runtime attack; a production app should use a secure backend proxy.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
