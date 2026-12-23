@@ -107,7 +107,7 @@ class EncryptedLocalBackupService(
             val specialDates = database.specialDateDao().getAllDatesList()
 
             val availablePhotos = allPhotos.filter { photo ->
-                isSafePhotoName(photo.fileName) &&
+                isSafeBackupPhotoName(photo.fileName) &&
                     photoStorageService.getPhotoPath(photo.fileName) != null
             }
             val missingPhotos = allPhotos.size - availablePhotos.size
