@@ -115,6 +115,7 @@ fun CycleTrackerScreen(
                 2 -> HistoryTab(
                     recentMoods = recentMoods,
                     recentSymptoms = recentSymptoms,
+                    importedCycles = cycleState.cycles.filter { it.legacyMenstrualId != null },
                     onDeleteMood = { moodViewModel.deleteMood(it) },
                     onDeleteSymptom = { moodViewModel.deleteSymptom(it) }
                 )
@@ -471,6 +472,7 @@ fun LogTab(
 fun HistoryTab(
     recentMoods: List<com.example.myloveapp.data.models.Mood>,
     recentSymptoms: List<com.example.myloveapp.data.models.Symptom>,
+    importedCycles: List<com.example.myloveapp.data.models.Cycle>,
     onDeleteMood: (com.example.myloveapp.data.models.Mood) -> Unit,
     onDeleteSymptom: (com.example.myloveapp.data.models.Symptom) -> Unit
 ) {
@@ -560,6 +562,68 @@ fun HistoryTab(
                     }
                     TextButton(onClick = { onDeleteSymptom(symptom) }) {
                         Text("Delete")
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Imported Period History",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+            Text(
+                text = "Records carried over from the previous tracker.",
+                fontSize = 12.sp,
+                color = Color.Gray
+            )
+        }
+
+        if (importedCycles.isEmpty()) {
+            item {
+                Text(
+                    text = "No previous period records were found.",
+                    fontSize = 14.sp,
+                    color = Color.Gray
+                )
+            }
+        } else {
+            items(importedCycles, key = { "legacy_cycle_${it.id}" }) { cycle ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = formatDate(cycle.startDate),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        cycle.endDate?.let {
+                            Text(
+                                text = "End date: ${formatDate(it)}",
+                                fontSize = 13.sp
+                            )
+                        }
+                        val flowLabel = when (cycle.flowLevel) {
+                            1 -> "Light"
+                            2 -> "Medium"
+                            3 -> "Heavy"
+                            else -> "Not recorded"
+                        }
+                        Text(text = "Flow: $flowLabel", fontSize = 13.sp)
+                        cycle.legacyMood?.takeIf { it.isNotBlank() }?.let {
+                            Text(text = "Mood: $it", fontSize = 13.sp)
+                        }
+                        cycle.legacySymptomsJson?.takeIf { it.isNotBlank() && it != "[]" }?.let {
+                            Text(text = "Recorded symptoms: ${it.take(500)}", fontSize = 13.sp)
+                        }
+                        cycle.legacyNotes?.takeIf { it.isNotBlank() }?.let {
+                            Text(text = "Notes: $it", fontSize = 13.sp)
+                        }
                     }
                 }
             }
