@@ -171,6 +171,66 @@ class PrayerTimeService {
     }
     
     /**
+     * Fetch prayer times for a manually selected city. AlAdhan's city endpoint
+     * avoids silently substituting device coordinates or another location.
+     */
+    suspend fun getPrayerTimesForCity(
+        city: String,
+        country: String,
+        method: Int = 1,
+        school: Int = 1,
+        date: String? = null
+    ): List<PrayerTime> = withContext(Dispatchers.IO) {
+        val cleanCity = city.trim()
+        val cleanCountry = country.trim()
+        if (cleanCity.isBlank() || cleanCountry.isBlank() || method !in 0.. calculationMethodMax ||
+            school !in 0..1
+        ) return@withContext emptyList()
+
+        try {
+            val today = date ?: SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
+            val url = okhttp3.HttpUrl.parse("$BASE_URL/byCity/$today")!!.newBuilder()
+                .addQueryParameter("city", cleanCity)
+                .addQueryParameter("country", cleanCountry)
+                .addQueryParameter("method", method.toString())
+                .addQueryParameter("school", school.toString())
+                .build()
+            val request = Request.Builder().url(url).get().build()
+            val response = okHttpClient.newCall(request).execute()
+            val body = response.body?.string()
+            if (!response.isSuccessful || body == null) {
+                Log.e(TAG, "City prayer-time request failed: HTTP ${response.code}")
+                return@withContext emptyList()
+            }
+            val timings = gson.fromJson(body, PrayerTimesResponse::class.java).data?.timings
+                ?: return@withContext emptyList()
+            val dateFormat = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.US)
+            val entries = listOf(
+                FAJR to timings.Fajr,
+                DHUHR to timings.Dhuhr,
+                ASR to timings.Asr,
+                MAGHRIB to timings.Maghrib,
+                ISHA to timings.Isha
+            )
+            entries.mapNotNull { (name, raw) ->
+                val clock = raw?.substringBefore(" ")?.trim() ?: return@mapNotNull null
+                try {
+                    val parsed = dateFormat.parse("$today $clock") ?: return@mapNotNull null
+                    PrayerTime(name, parsed, clock)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not parse $name time '$raw'", e)
+                    null
+                }
+            }.sortedBy { it.time }
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not fetch prayer times for $cleanCity, $cleanCountry", e)
+            emptyList()
+        }
+    }
+
+    private val calculationMethodMax = 23
+
+    /**
      * Get next prayer time from current time
      */
     suspend fun getNextPrayerTime(
