@@ -2,7 +2,6 @@ package com.example.myloveapp.ui.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.myloveapp.BuildConfig
 import com.example.myloveapp.data.repository.DeepSeekRepository
 import com.example.myloveapp.services.DeepSeekApiException
 import com.example.myloveapp.services.DeepSeekService
@@ -52,11 +51,8 @@ class DeepSeekChatViewModel(
     }
     
     private fun checkApiKeyStatus() {
-        // Check API key: priority: user-provided > BuildConfig (default)
-        val userApiKey = repository.getApiKey()
-        val defaultApiKey = BuildConfig.DEEPSEEK_API_KEY
-        val apiKey = userApiKey?.takeIf { it.isNotBlank() } 
-            ?: defaultApiKey.takeIf { it.isNotBlank() }
+        // API keys are configured by the user and stored in app-private preferences.
+        val apiKey = repository.getApiKey()?.takeIf { it.isNotBlank() }
         
         _uiState.value = _uiState.value.copy(apiKeyConfigured = !apiKey.isNullOrBlank())
         
@@ -64,7 +60,7 @@ class DeepSeekChatViewModel(
             _uiState.value = _uiState.value.copy(
                 messages = listOf(
                     ChatMessage(
-                        text = "Welcome, Aayat! 💖\n\nAPI key not found. Please check local.properties file.",
+                        text = "Welcome. Add your DeepSeek API key in Settings to enable the optional AI companion.",
                         isUser = false
                     )
                 )
@@ -84,11 +80,7 @@ class DeepSeekChatViewModel(
     fun sendMessage(messageText: String) {
         if (messageText.isBlank()) return
         
-        // Check API key: priority: user-provided > BuildConfig (default)
-        val userApiKey = repository.getApiKey()
-        val defaultApiKey = BuildConfig.DEEPSEEK_API_KEY
-        val apiKey = userApiKey?.takeIf { it.isNotBlank() } 
-            ?: defaultApiKey.takeIf { it.isNotBlank() }
+        val apiKey = repository.getApiKey()?.takeIf { it.isNotBlank() }
         
         if (apiKey.isNullOrBlank()) {
             _uiState.value = _uiState.value.copy(
