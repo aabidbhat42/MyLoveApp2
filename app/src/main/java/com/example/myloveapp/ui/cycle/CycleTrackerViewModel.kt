@@ -93,31 +93,39 @@ class CycleTrackerViewModel(
     /**
      * Start a new period
      */
-    fun logPeriodStart() {
+    fun logPeriodStart(startDate: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
             try {
-                val currentTime = Calendar.getInstance().timeInMillis
-                
-                // End previous cycle if exists
-                val currentCycle = repository.getCurrentCycle()
-                currentCycle?.let {
-                    if (it.endDate == null) {
-                        val endedCycle = it.copy(endDate = currentTime - 1) // End previous day
-                        repository.updateCycle(endedCycle)
-                    }
+                val now = System.currentTimeMillis()
+                if (startDate > now) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "Period start date cannot be in the future."
+                    )
+                    return@launch
                 }
-                
-                // Create new cycle
+
+                val overlappingCycle = repository.findOverlappingCycle(
+                    startDate = startDate,
+                    endDate = null
+                )
+                if (overlappingCycle != null) {
+                    _uiState.value = _uiState.value.copy(
+                        error = if (overlappingCycle.endDate == null) {
+                            "There is already an active period. End it before logging another."
+                        } else {
+                            "This period overlaps an existing record. Check the dates in History."
+                        }
+                    )
+                    return@launch
+                }
+
                 val newCycle = Cycle(
-                    startDate = currentTime,
+                    startDate = startDate,
                     endDate = null,
                     avgLength = _uiState.value.avgCycleLength
                 )
-                val cycleId = repository.insertCycle(newCycle)
-                
-                // Reload cycle display
+                repository.insertCycle(newCycle)
                 loadCurrentCycle()
-                
                 _uiState.value = _uiState.value.copy(
                     successMessage = "Period logged successfully"
                 )
