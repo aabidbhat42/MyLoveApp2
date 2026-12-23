@@ -16,6 +16,19 @@ interface CycleDao {
     suspend fun getCycleById(cycleId: Long): Cycle?
     @Query("SELECT * FROM cycles WHERE startDate >= :startDate AND startDate <= :endDate ORDER BY startDate DESC")
     suspend fun getCyclesInRange(startDate: Long, endDate: Long): List<Cycle>
+    @Query("""
+        SELECT * FROM cycles
+        WHERE id != :excludeCycleId
+          AND startDate <= COALESCE(:endDate, 9223372036854775807)
+          AND COALESCE(endDate, 9223372036854775807) >= :startDate
+        ORDER BY startDate DESC
+        LIMIT 1
+    """)
+    suspend fun findOverlappingCycle(
+        startDate: Long,
+        endDate: Long?,
+        excludeCycleId: Long = 0
+    ): Cycle?
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCycle(cycle: Cycle): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE)
