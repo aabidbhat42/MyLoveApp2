@@ -96,6 +96,26 @@ class BackupEncryptionTest {
         assertTrue(failedAuthentication)
     }
     @Test
+    fun limitedOutputStreamAllowsWritesUpToItsLimit() {
+        val destination = ByteArrayOutputStream()
+        val limited = LimitedOutputStream(destination, 5)
+        limited.write(byteArrayOf(1, 2, 3))
+        limited.write(4)
+        limited.write(5)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5), destination.toByteArray())
+    }
+
+    @Test
+    fun limitedOutputStreamRejectsWriteThatWouldExceedItsLimit() {
+        val destination = ByteArrayOutputStream()
+        val limited = LimitedOutputStream(destination, 4)
+        limited.write(byteArrayOf(1, 2, 3))
+        val rejected = runCatching { limited.write(byteArrayOf(4, 5)) }.isFailure
+        assertTrue(rejected)
+        assertArrayEquals(byteArrayOf(1, 2, 3), destination.toByteArray())
+    }
+
+    @Test
     fun wrongPassphraseFailsAuthenticatedDecryption() {
         val salt = ByteArray(16) { it.toByte() }
         val nonce = ByteArray(12) { (it + 16).toByte() }
