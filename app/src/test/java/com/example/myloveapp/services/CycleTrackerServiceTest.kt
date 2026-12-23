@@ -31,6 +31,21 @@ class CycleTrackerServiceTest {
     }
 
     @Test
+    fun cycleLengthPrioritizesTheSixMostRecentValidIntervals() {
+        var start = LocalDate.parse("2025-01-01")
+        val cycles = mutableListOf(Cycle(id = 1, startDate = date(start.toString()), endDate = null))
+        listOf(60L, 60L, 30L, 30L, 30L, 30L, 30L, 30L).forEachIndexed { index, interval ->
+            start = start.plusDays(interval)
+            cycles += Cycle(
+                id = (index + 2).toLong(),
+                startDate = date(start.toString()),
+                endDate = null
+            )
+        }
+        assertEquals(30, service.estimateCycleLength(cycles))
+    }
+
+    @Test
     fun userBaselineIsUsedUntilTwoObservedIntervalsExist() {
         val cycles = listOf(
             Cycle(id = 2, startDate = date("2026-01-29"), endDate = null),
@@ -60,7 +75,10 @@ class CycleTrackerServiceTest {
 
     @Test
     fun midCycleWindowMovesWithUserCycleLengthAndIsLabelledAsAnEstimate() {
-        assertEquals(CyclePhase.OVULATION, getCyclePhase(14, cycleLength = 28, bleedingDays = 5))
+        assertEquals(CyclePhase.FOLLICULAR, getCyclePhase(12, cycleLength = 28, bleedingDays = 5))
+        assertEquals(CyclePhase.OVULATION, getCyclePhase(13, cycleLength = 28, bleedingDays = 5))
+        assertEquals(CyclePhase.OVULATION, getCyclePhase(19, cycleLength = 28, bleedingDays = 5))
+        assertEquals(CyclePhase.LUTEAL, getCyclePhase(20, cycleLength = 28, bleedingDays = 5))
         assertEquals(CyclePhase.FOLLICULAR, getCyclePhase(14, cycleLength = 35, bleedingDays = 5))
         assertNull(getCyclePhase(14, cycleLength = null, bleedingDays = 5))
     }

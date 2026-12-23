@@ -45,9 +45,12 @@ class CycleTrackerService {
             .map { Instant.ofEpochMilli(it.startDate).atZone(zone).toLocalDate() }
             .distinct()
             .sorted()
+        // Recent intervals are more useful for the next estimate than a lifetime average.
         val intervals = starts.zipWithNext { previous, current ->
             ChronoUnit.DAYS.between(previous, current).toInt()
-        }.filter { it in MIN_VALID_INTERVAL_DAYS..MAX_VALID_INTERVAL_DAYS }.sorted()
+        }.filter { it in MIN_VALID_INTERVAL_DAYS..MAX_VALID_INTERVAL_DAYS }
+            .takeLast(6)
+            .sorted()
 
         if (intervals.size >= 2) {
             val middle = intervals.size / 2

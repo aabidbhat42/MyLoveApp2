@@ -295,8 +295,15 @@ fun DashboardTab(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         cycleDisplay.nextPeriodPrediction?.let { nextPeriod ->
+                            val expectedStart = Instant.ofEpochMilli(nextPeriod)
+                                .atZone(ZoneId.systemDefault()).toLocalDate()
+                            val estimateIsPast = expectedStart.isBefore(LocalDate.now(ZoneId.systemDefault()))
                             Text(
-                                "Estimated next period: ${formatDate(nextPeriod)}",
+                                if (estimateIsPast) {
+                                    "Expected start date has passed: ${formatDate(nextPeriod)}"
+                                } else {
+                                    "Estimated next period: ${formatDate(nextPeriod)}"
+                                },
                                 fontSize = 14.sp,
                                 color = Color.Gray
                             )
@@ -520,7 +527,7 @@ fun LogTab(
     var stressLevel by remember { mutableStateOf("") }
     var selectedSymptom by remember { mutableStateOf<SymptomType?>(null) }
     var intensity by remember { mutableStateOf(3) }
-    val parsedSleepHours = sleepHours.toFloatOrNull()
+    val parsedSleepHours = sleepHours.replace(',', '.').toFloatOrNull()
     val parsedStressLevel = stressLevel.toIntOrNull()
     val invalidSleepHours = sleepHours.isNotBlank() &&
         (parsedSleepHours == null || !parsedSleepHours.isFinite() || parsedSleepHours !in 0f..24f)
@@ -591,7 +598,7 @@ fun LogTab(
                     label = { Text("Sleep Hours (0–24)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = invalidSleepHours,
-                    supportingText = if (invalidSleepHours) ({ Text("Enter a value from 0 to 24.") }) else null,
+                    supportingText = { if (invalidSleepHours) Text("Enter a value from 0 to 24.") },
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -600,7 +607,7 @@ fun LogTab(
                     label = { Text("Stress (1–5)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = invalidStressLevel,
-                    supportingText = if (invalidStressLevel) ({ Text("Enter 1 to 5.") }) else null,
+                    supportingText = { if (invalidStressLevel) Text("Enter 1 to 5.") },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -709,7 +716,7 @@ fun HistoryTab(
             Text("Recent Moods", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
         if (recentMoods.isEmpty()) {
-            item { Text("No moods logged for this cycle yet.", fontSize = 14.sp, color = Color.Gray) }
+            item { Text("No moods logged yet.", fontSize = 14.sp, color = Color.Gray) }
         }
 
         items(recentMoods) { mood ->
@@ -758,7 +765,7 @@ fun HistoryTab(
         }
         
         if (recentSymptoms.isEmpty()) {
-            item { Text("No symptoms logged for this cycle yet.", fontSize = 14.sp, color = Color.Gray) }
+            item { Text("No symptoms logged yet.", fontSize = 14.sp, color = Color.Gray) }
         }
 
         items(recentSymptoms) { symptom ->

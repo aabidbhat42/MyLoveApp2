@@ -51,8 +51,8 @@ fun getCyclePhase(
     if (cycleLength !in 10..90 || bleedingDays !in 1..15) return null
     if (day <= bleedingDays) return CyclePhase.MENSTRUAL
 
-    val estimatedWindowStart = maxOf(bleedingDays + 1, cycleLength - 16)
-    val estimatedWindowEnd = maxOf(estimatedWindowStart, cycleLength - 10)
+    val estimatedWindowStart = maxOf(bleedingDays + 1, cycleLength - 15)
+    val estimatedWindowEnd = maxOf(estimatedWindowStart, cycleLength - 9)
     return when {
         day in estimatedWindowStart..estimatedWindowEnd -> CyclePhase.OVULATION
         day < estimatedWindowStart -> CyclePhase.FOLLICULAR
