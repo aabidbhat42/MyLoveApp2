@@ -249,11 +249,6 @@ fun DailyVerseSection(
                     fontWeight = FontWeight.Bold,
                     color = IslamicBlue
                 )
-                Text(
-                    text = locationText,
-                    fontSize = 12.sp,
-                    color = IslamicBlue.copy(alpha = 0.7f)
-                )
                 TextButton(onClick = onRefresh) {
                     Text("🔄 Refresh")
                 }
