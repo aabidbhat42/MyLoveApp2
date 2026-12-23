@@ -115,8 +115,8 @@ fun CycleTrackerScreen(
                     dailyMessage = dailyMessage,
                     mlConfidence = cycleState.mlConfidence,
                     avgCycleLength = cycleState.avgCycleLength,
-                    onLogPeriodStart = { cycleViewModel.logPeriodStart() },
-                    onLogPeriodEnd = { cycleViewModel.logPeriodEnd() }
+                    onLogPeriodStart = { date -> cycleViewModel.logPeriodStart(date) },
+                    onLogPeriodEnd = { date -> cycleViewModel.logPeriodEnd(date) }
                 )
                 1 -> LogTab(
                     onLogMood = { type, notes, sleep, stress ->
@@ -148,9 +148,60 @@ fun DashboardTab(
     dailyMessage: String?,
     mlConfidence: String,
     avgCycleLength: Int,
-    onLogPeriodStart: () -> Unit,
-    onLogPeriodEnd: () -> Unit
+    onLogPeriodStart: (Long) -> Unit,
+    onLogPeriodEnd: (Long) -> Unit
 ) {
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+    val startDatePickerState = rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis())
+    val endDatePickerState = rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis())
+
+    if (showStartDatePicker) {
+        DatePickerDialog(
+            onDismissRequest = { showStartDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = startDatePickerState.selectedDateMillis != null,
+                    onClick = {
+                        startDatePickerState.selectedDateMillis?.let(onLogPeriodStart)
+                        showStartDatePicker = false
+                    }
+                ) { Text("Save start date") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(
+                state = startDatePickerState,
+                dateValidator = { it <= System.currentTimeMillis() }
+            )
+        }
+    }
+
+    if (showEndDatePicker) {
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = endDatePickerState.selectedDateMillis != null,
+                    onClick = {
+                        endDatePickerState.selectedDateMillis?.let(onLogPeriodEnd)
+                        showEndDatePicker = false
+                    }
+                ) { Text("Save end date") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(
+                state = endDatePickerState,
+                dateValidator = { it <= System.currentTimeMillis() }
+            )
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -238,14 +289,20 @@ fun DashboardTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = onLogPeriodStart,
+                            onClick = {
+                                startDatePickerState.selectedDateMillis = System.currentTimeMillis()
+                                showStartDatePicker = true
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Start Period")
                         }
                         if (cycleDisplay != null && cycleDisplay.cycle.endDate == null) {
                             OutlinedButton(
-                                onClick = onLogPeriodEnd,
+                                onClick = {
+                                    endDatePickerState.selectedDateMillis = System.currentTimeMillis()
+                                    showEndDatePicker = true
+                                },
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("End Period")
