@@ -1,6 +1,7 @@
 package com.example.myloveapp.services
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import androidx.room.withTransaction
@@ -50,6 +51,17 @@ data class LocalBackupSummary(
 internal fun isSafeBackupPhotoName(fileName: String): Boolean =
     fileName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) &&
         fileName != "." && fileName != ".."
+
+/** Rejects corrupt/non-image files and extreme dimensions without decoding pixels. */
+internal fun isValidBackupPhotoDimensions(width: Int, height: Int): Boolean =
+    width in 1..30_000 && height in 1..30_000
+
+private fun isValidBackupPhotoFile(file: File): Boolean {
+    if (!file.isFile || file.length() !in 1..(100L * 1024L * 1024L)) return false
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    return isValidBackupPhotoDimensions(bounds.outWidth, bounds.outHeight)
+}
 
 /**
  * Exports the app's local records and private memory photos to a password-
@@ -108,7 +120,9 @@ class EncryptedLocalBackupService(
 
             val availablePhotos = allPhotos.filter { photo ->
                 isSafeBackupPhotoName(photo.fileName) &&
-                    photoStorageService.getPhotoPath(photo.fileName) != null
+                    photoStorageService.getPhotoPath(photo.fileName)?.let { path ->
+                        isValidBackupPhotoFile(File(path))
+                    } == true
             }
             val missingPhotos = allPhotos.size - availablePhotos.size
             require(availablePhotos.size <= MAX_PHOTOS) {
@@ -362,6 +376,9 @@ class EncryptedLocalBackupService(
                             copyWithLimit(zip, output, MAX_PHOTO_BYTES)
                         }
                         require(count > 0L) { "The backup contains an empty photo file." }
+                        require(isValidBackupPhotoFile(destination)) {
+                            "The backup contains a corrupt or unsupported photo image."
+                        }
                         totalPhotoBytes += count
                         require(totalPhotoBytes <= MAX_TOTAL_PHOTO_BYTES) {
                             "The backup exceeds the supported photo storage limit."
