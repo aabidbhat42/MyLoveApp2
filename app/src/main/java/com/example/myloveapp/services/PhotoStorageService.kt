@@ -22,6 +22,8 @@ class PhotoStorageService(private val context: Context) {
         private const val PHOTOS_DIR = "memories"
         const val THUMBNAIL_MAX_DIMENSION = 512
         private const val DETAIL_MAX_DIMENSION = 2048
+        const val MAX_IMPORT_BYTES = 100L * 1024L * 1024L
+        private const val MAX_SOURCE_DIMENSION = 30_000
 
         // Keep bitmap memory bounded to approximately one eighth of the app heap.
         private val bitmapCache = object : LruCache<String, Bitmap>(
@@ -44,36 +46,60 @@ class PhotoStorageService(private val context: Context) {
     }
 
     /**
-     * Copies a selected image into private storage. A failed or empty copy is
-     * removed instead of leaving an orphaned file.
+     * Streams an image into a temporary private file with a hard byte limit.
+     * The file is promoted only after the image header has been validated.
      */
     suspend fun savePhotoFromUri(uri: Uri): String? {
-        var destination: File? = null
+        var temporaryFile: File? = null
+        var destinationFile: File? = null
         return try {
-            if (!photosDir.exists() && !photosDir.mkdirs()) {
-                return null
-            }
+            if (!photosDir.exists() && !photosDir.mkdirs()) return null
 
             val fileName = "${UUID.randomUUID()}.jpg"
             val outputFile = File(photosDir, fileName)
-            destination = outputFile
-            val input = context.contentResolver.openInputStream(uri) ?: return null
+            val tempFile = File(photosDir, ".$fileName.part")
+            temporaryFile = tempFile
+            destinationFile = outputFile
 
+            val input = context.contentResolver.openInputStream(uri) ?: return null
             input.use { source ->
-                FileOutputStream(outputFile).use { output ->
-                    source.copyTo(output)
+                FileOutputStream(tempFile).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var totalBytes = 0L
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        totalBytes += count
+                        require(totalBytes <= MAX_IMPORT_BYTES) {
+                            "Selected image exceeds the 100 MB import limit"
+                        }
+                        output.write(buffer, 0, count)
+                    }
                     output.fd.sync()
                 }
             }
 
-            if (!outputFile.isFile || outputFile.length() == 0L) {
-                outputFile.delete()
-                return null
+            require(tempFile.isFile && tempFile.length() > 0L) {
+                "Selected image is empty"
             }
 
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
+            require(
+                bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                    bounds.outWidth <= MAX_SOURCE_DIMENSION &&
+                    bounds.outHeight <= MAX_SOURCE_DIMENSION
+            ) { "Selected file is not a supported image or has invalid dimensions" }
+
+            require(tempFile.renameTo(outputFile)) {
+                "Could not finish saving the selected image"
+            }
+            temporaryFile = null
             fileName
         } catch (e: Exception) {
-            destination?.delete()
+            temporaryFile?.delete()
+            destinationFile?.takeIf { it.exists() }?.delete()
             Log.e(TAG, "Error saving selected photo", e)
             null
         }
