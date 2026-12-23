@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 /**
- * Bottom navigation bar with 6 tabs: Home, AI, Islam, Mood, Photos, Settings
+ * Bottom navigation bar with five primary destinations: Home, Islam, Cycle, Memories, Settings
  * Features smooth transitions and fade-in animations
  */
 @Composable
