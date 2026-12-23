@@ -107,6 +107,15 @@ class EncryptedLocalBackupService(
         val photoFileNames: Set<String>
     )
 
+    private data class LocalDataSnapshot(
+        val cycles: List<Cycle>,
+        val moods: List<Mood>,
+        val symptoms: List<Symptom>,
+        val sleepEntries: List<SleepEntry>,
+        val photos: List<PhotoMemory>,
+        val specialDates: List<SpecialDate>
+    )
+
     private data class RestoreJournal(val version: Int = 1)
 
     private val pendingRestoreDirectory: File
@@ -118,12 +127,24 @@ class EncryptedLocalBackupService(
         withContext(Dispatchers.IO) {
             validatePassphrase(passphrase)
 
-            val cycles = database.cycleDao().getAllCyclesList()
-            val moods = database.moodDao().getAllMoodsForTraining()
-            val symptoms = database.symptomDao().getAllSymptomsForBackup()
-            val sleepEntries = database.sleepDao().getAllSleepEntriesList()
-            val allPhotos = database.photoDao().getAllPhotosList()
-            val specialDates = database.specialDateDao().getAllDatesList()
+            // Read every table from one Room transaction so the archive is
+            // a consistent snapshot even if the user edits records during export.
+            val snapshot = database.withTransaction {
+                LocalDataSnapshot(
+                    cycles = database.cycleDao().getAllCyclesList(),
+                    moods = database.moodDao().getAllMoodsForTraining(),
+                    symptoms = database.symptomDao().getAllSymptomsForBackup(),
+                    sleepEntries = database.sleepDao().getAllSleepEntriesList(),
+                    photos = database.photoDao().getAllPhotosList(),
+                    specialDates = database.specialDateDao().getAllDatesList()
+                )
+            }
+            val cycles = snapshot.cycles
+            val moods = snapshot.moods
+            val symptoms = snapshot.symptoms
+            val sleepEntries = snapshot.sleepEntries
+            val allPhotos = snapshot.photos
+            val specialDates = snapshot.specialDates
 
             val availablePhotos = allPhotos.filter { photo ->
                 isSafeBackupPhotoName(photo.fileName) &&
@@ -601,7 +622,9 @@ class EncryptedLocalBackupService(
             "The backup's photo metadata does not match its photo files."
         }
 
-        require(payload.specialDates.all { it.month in 1..12 && it.day in 1..31 }) {
+        require(payload.specialDates.all {
+            it.id > 0L && runCatching { java.time.LocalDate.of(2000, it.month, it.day) }.isSuccess
+        }) {
             "The backup contains an invalid special date."
         }
         require(payload.specialDates.map { it.id }.distinct().size == payload.specialDates.size) {
