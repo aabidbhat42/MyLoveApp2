@@ -31,7 +31,7 @@ class QuranDataLoaderService(private val context: Context) {
         private const val CACHE_FILE = "quran_data_cache.json"
         // Use endpoint as specified by user: /quran/en.asad
         // This returns English translation. Arabic may need to be fetched separately or combined.
-        private const val API_URL = "https://api.alquran.cloud/v1/quran/en.asad"
+        private const val API_URL = "https://api.alquran.cloud/v1/quran/en.sahih"
         private const val ARABIC_API_URL = "https://api.alquran.cloud/v1/quran/quran-uthmani"
         private const val BASE_URL = "https://api.alquran.cloud/v1"
     }
@@ -328,7 +328,7 @@ class QuranDataLoaderService(private val context: Context) {
                         QuranAyah(
                             number = ayahNumber,
                             numberInSurah = ayahNumberInSurah,
-                            text = arabicText.ifEmpty { englishTranslation ?: "" }, // Fallback to English if no Arabic
+                            text = arabicText,
                             translation = englishTranslation,
                             audio = audio,
                             juz = juz,
