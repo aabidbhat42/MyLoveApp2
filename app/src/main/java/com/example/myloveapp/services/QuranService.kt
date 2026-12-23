@@ -164,6 +164,9 @@ class QuranService {
                 Log.w(TAG, "Both surah names are empty")
             }
             
+            // The API's global ayah number is used by the recitation CDN.
+            val globalAyahNumber = (ayahData["number"] as? Number)?.toInt()
+
             // Extract ayah information
             val ayahNumberValue = ayahData["numberInSurah"]
             val ayahNumber = when (ayahNumberValue) {
@@ -341,12 +344,12 @@ class QuranService {
                 if (audioUrl.isNullOrEmpty()) {
                     Log.d(TAG, "No audio URL in response, trying fallback...")
                     // Fallback: construct audio URL or fetch from specific ayah endpoint
-                    audioUrl = getAudioUrl(surahNumber, ayahNumber)
+                    audioUrl = globalAyahNumber?.takeIf { it > 0 }?.let { "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3" }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Could not extract audio URL: ${e.message}")
                 // Use fallback
-                audioUrl = getAudioUrl(surahNumber, ayahNumber)
+                audioUrl = globalAyahNumber?.takeIf { it > 0 }?.let { "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3" }
             }
             
             // Get transliteration if available (optional, non-blocking)
