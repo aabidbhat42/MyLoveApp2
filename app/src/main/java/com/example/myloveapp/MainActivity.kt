@@ -1,7 +1,6 @@
 package com.example.myloveapp
 
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -38,7 +37,6 @@ import com.example.myloveapp.ui.islam.IslamScreen
 import com.example.myloveapp.repository.NotificationRepository
 import com.example.myloveapp.services.NotificationScheduler
 import com.example.myloveapp.services.PrayerTimeService
-import com.example.myloveapp.BuildConfig
 import android.widget.Toast
 import com.example.myloveapp.data.database.CycleDatabase
 import com.example.myloveapp.repository.CycleRepository
@@ -73,19 +71,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Verify and log API key for debugging
-        val apiKey = BuildConfig.DEEPSEEK_API_KEY
-        Log.d("DeepSeekKeyTest", "API Key: $apiKey")
-
-        // Show Toast if API key is missing
-        if (apiKey.isNullOrBlank()) {
-            Toast.makeText(
-                this,
-                "API key not found. Please check local.properties",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
