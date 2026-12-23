@@ -5,8 +5,10 @@ import com.example.myloveapp.data.models.Cycle
 import com.example.myloveapp.data.models.CycleDisplay
 import com.example.myloveapp.data.models.CyclePhase
 import com.example.myloveapp.data.models.getCyclePhase
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Calendar
-import java.util.Date
 
 /**
  * Service for cycle tracking and predictions
@@ -29,14 +31,12 @@ class CycleTrackerService {
      * @return Current day in cycle (1-based), or null if invalid
      */
     fun getCurrentCycleDay(cycleStartDate: Long): Int? {
-        val today = Calendar.getInstance()
-        val cycleStart = Calendar.getInstance().apply {
-            timeInMillis = cycleStartDate
-        }
-        
-        val diffInDays = ((today.timeInMillis - cycleStart.timeInMillis) / (1000 * 60 * 60 * 24)).toInt() + 1
-        
-        return if (diffInDays > 0) diffInDays else null
+        val zone = ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val cycleStart = Instant.ofEpochMilli(cycleStartDate).atZone(zone).toLocalDate()
+        val diffInDays = ChronoUnit.DAYS.between(cycleStart, today).toInt() + 1
+
+        return diffInDays.takeIf { it > 0 }
     }
     
     /**
@@ -88,15 +88,20 @@ class CycleTrackerService {
         }
         
         val lengths = mutableListOf<Int>()
-        
-        // Calculate length between consecutive cycles
-        for (i in 1 until cycles.size) {
-            val prevCycle = cycles[i - 1]
-            val currentCycle = cycles[i]
-            
-            val daysBetween = ((currentCycle.startDate - prevCycle.startDate) / (1000 * 60 * 60 * 24)).toInt()
-            
-            if (daysBetween > 0 && daysBetween < 45) { // Sanity check: cycles should be 21-45 days typically
+        val zone = ZoneId.systemDefault()
+        val orderedCycles = cycles.sortedBy { it.startDate }
+
+        // Cycle length is the interval between consecutive period start dates,
+        // not the duration of bleeding. Sort chronologically because the DAO
+        // returns history newest-first.
+        for (i in 1 until orderedCycles.size) {
+            val previousStart = Instant.ofEpochMilli(orderedCycles[i - 1].startDate)
+                .atZone(zone).toLocalDate()
+            val currentStart = Instant.ofEpochMilli(orderedCycles[i].startDate)
+                .atZone(zone).toLocalDate()
+            val daysBetween = ChronoUnit.DAYS.between(previousStart, currentStart).toInt()
+
+            if (daysBetween in 1..44) {
                 lengths.add(daysBetween)
             }
         }
