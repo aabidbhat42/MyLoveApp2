@@ -190,7 +190,8 @@ fun AppContent() {
                   prayerTimeService,
                   verseCache,
                   romanUrduService,
-                  translationPreference
+                  translationPreference,
+                  notificationRepository
               )
           }
           
