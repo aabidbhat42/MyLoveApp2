@@ -27,8 +27,6 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
@@ -156,7 +154,7 @@ class EncryptedLocalBackupService(
                 rawOutput.write(header)
                 rawOutput.flush()
 
-                ZipOutputStream(CipherOutputStream(rawOutput, cipher)).use { zip ->
+                ZipOutputStream(CipherEncryptingOutputStream(rawOutput, cipher)).use { zip ->
                     zip.putNextEntry(ZipEntry(JSON_ENTRY))
                     val writer = OutputStreamWriter(zip, StandardCharsets.UTF_8)
                     gson.toJson(payload, writer)
@@ -245,8 +243,10 @@ class EncryptedLocalBackupService(
             require(kdfAlgorithm in BackupEncryption.KDF_SHA1..BackupEncryption.KDF_SHA256) {
                 "The backup uses an unsupported key-derivation algorithm."
             }
-            val salt = ByteArray(16).also(input::readFully)
-            val nonce = ByteArray(12).also(input::readFully)
+            val salt = ByteArray(16)
+            input.readFully(salt)
+            val nonce = ByteArray(12)
+            input.readFully(nonce)
             val header = BackupEncryption.createHeader(salt, nonce, iterations, kdfAlgorithm)
             val cipher = BackupEncryption.createCipher(
                 passphrase = passphrase,
@@ -258,10 +258,34 @@ class EncryptedLocalBackupService(
                 authenticatedHeader = header
             )
 
-            CipherInputStream(bufferedInput, cipher).use { decrypted ->
-                FileOutputStream(destination).use { output ->
-                    copyWithLimit(decrypted, output, MAX_BACKUP_BYTES)
+            FileOutputStream(destination).use { output ->
+                val buffer = ByteArray(32 * 1024)
+                var encryptedBytes = 0L
+                var plaintextBytes = 0L
+
+                fun writePlaintextChunk(chunk: ByteArray?) {
+                    if (chunk == null || chunk.isEmpty()) return
+                    plaintextBytes += chunk.size
+                    require(plaintextBytes <= MAX_BACKUP_BYTES) {
+                        "The decrypted backup exceeds the supported size limit."
+                    }
+                    output.write(chunk)
+                    chunk.fill(0)
                 }
+
+                while (true) {
+                    val count = bufferedInput.read(buffer)
+                    if (count == -1) break
+                    encryptedBytes += count
+                    require(encryptedBytes <= MAX_BACKUP_BYTES + 16L) {
+                        "The encrypted backup exceeds the supported size limit."
+                    }
+                    writePlaintextChunk(cipher.update(buffer, 0, count))
+                }
+
+                // GCM authentication is checked here. Do not parse the ZIP
+                // until doFinal succeeds and verifies the authentication tag.
+                writePlaintextChunk(cipher.doFinal())
             }
         }
     }
@@ -479,6 +503,67 @@ class EncryptedLocalBackupService(
             output.write(buffer, 0, count)
         }
         return total
+    }
+}
+
+/**
+ * Encrypts ZIP output via Cipher.update/doFinal directly so GCM finalization
+ * errors are surfaced instead of being hidden by a cipher stream wrapper.
+ */
+internal class CipherEncryptingOutputStream(
+    private val destination: OutputStream,
+    private val cipher: Cipher
+) : OutputStream() {
+    private var closed = false
+
+    override fun write(value: Int) {
+        val oneByte = byteArrayOf(value.toByte())
+        write(oneByte, 0, 1)
+    }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        check(!closed) { "Stream is closed." }
+        if (offset < 0 || length < 0 || length > buffer.size - offset) {
+            throw IndexOutOfBoundsException("Invalid buffer range.")
+        }
+        if (length == 0) return
+
+        val encrypted = cipher.update(buffer, offset, length)
+        if (encrypted != null && encrypted.isNotEmpty()) {
+            destination.write(encrypted)
+        }
+    }
+
+    override fun flush() {
+        if (!closed) destination.flush()
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        var failure: Throwable? = null
+
+        try {
+            val finalBytes = cipher.doFinal()
+            if (finalBytes != null && finalBytes.isNotEmpty()) {
+                destination.write(finalBytes)
+            }
+            destination.flush()
+        } catch (error: Throwable) {
+            failure = error
+        }
+
+        try {
+            destination.close()
+        } catch (closeError: Throwable) {
+            if (failure == null) {
+                failure = closeError
+            } else {
+                failure.addSuppressed(closeError)
+            }
+        }
+
+        failure?.let { throw it }
     }
 }
 

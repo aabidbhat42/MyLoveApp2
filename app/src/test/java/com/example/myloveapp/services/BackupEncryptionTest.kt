@@ -3,11 +3,8 @@ package com.example.myloveapp.services
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 
 class BackupEncryptionTest {
     @Test
@@ -33,7 +30,10 @@ class BackupEncryptionTest {
             Cipher.ENCRYPT_MODE,
             header
         )
-        CipherOutputStream(encrypted, encryptor).use { it.write(original) }
+        val encryptedUpdate = encryptor.update(original)
+        if (encryptedUpdate != null) encrypted.write(encryptedUpdate)
+        val encryptedFinal = encryptor.doFinal()
+        if (encryptedFinal != null) encrypted.write(encryptedFinal)
 
         val decryptor = BackupEncryption.createCipher(
             passphrase,
@@ -44,12 +44,13 @@ class BackupEncryptionTest {
             Cipher.DECRYPT_MODE,
             header
         )
-        val restored = CipherInputStream(
-            ByteArrayInputStream(encrypted.toByteArray()),
-            decryptor
-        ).use { it.readBytes() }
+        val restored = ByteArrayOutputStream()
+        val decryptedUpdate = decryptor.update(encrypted.toByteArray())
+        if (decryptedUpdate != null) restored.write(decryptedUpdate)
+        val decryptedFinal = decryptor.doFinal()
+        if (decryptedFinal != null) restored.write(decryptedFinal)
 
-        assertArrayEquals(original, restored)
+        assertArrayEquals(original, restored.toByteArray())
     }
 
     @Test
@@ -73,7 +74,10 @@ class BackupEncryptionTest {
             Cipher.ENCRYPT_MODE,
             header
         )
-        CipherOutputStream(encrypted, encryptor).use { it.write(byteArrayOf(1, 2, 3)) }
+        val encryptedUpdate = encryptor.update(byteArrayOf(1, 2, 3))
+        if (encryptedUpdate != null) encrypted.write(encryptedUpdate)
+        val encryptedFinal = encryptor.doFinal()
+        if (encryptedFinal != null) encrypted.write(encryptedFinal)
 
         val alteredHeader = header.clone().apply { this[0] = (this[0].toInt() xor 1).toByte() }
         val decryptor = BackupEncryption.createCipher(
@@ -86,12 +90,9 @@ class BackupEncryptionTest {
             alteredHeader
         )
 
-        val failedAuthentication = runCatching {
-            CipherInputStream(
-                ByteArrayInputStream(encrypted.toByteArray()),
-                decryptor
-            ).use { it.readBytes() }
-        }.isFailure
+        val ciphertext = encrypted.toByteArray()
+        decryptor.update(ciphertext)
+        val failedAuthentication = runCatching { decryptor.doFinal() }.isFailure
 
         assertTrue(failedAuthentication)
     }
