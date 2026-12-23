@@ -141,6 +141,7 @@ fun CycleTrackerScreen(
 /**
  * Dashboard tab showing cycle info, predictions, and daily message
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardTab(
     cycleDisplay: com.example.myloveapp.data.models.CycleDisplay?,
@@ -172,10 +173,7 @@ fun DashboardTab(
                 TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") }
             }
         ) {
-            DatePicker(
-                state = startDatePickerState,
-                dateValidator = { it <= System.currentTimeMillis() }
-            )
+            DatePicker(state = startDatePickerState)
         }
     }
 
@@ -195,10 +193,7 @@ fun DashboardTab(
                 TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") }
             }
         ) {
-            DatePicker(
-                state = endDatePickerState,
-                dateValidator = { it <= System.currentTimeMillis() }
-            )
+            DatePicker(state = endDatePickerState)
         }
     }
 
