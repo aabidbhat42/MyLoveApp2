@@ -32,10 +32,40 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew --max-workers=2 testDebugUnitTest 2>&1 | tee gradle-test.log; then
+              exit 0
+            fi
+            if ! grep -Eqi 'HTTP 429|Too Many Requests|status code 429' gradle-test.log; then
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Maven Central rate-limited dependency resolution; retrying in $((attempt * 20)) seconds."
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
 
       - name: Build debug and release APKs
-        run: ./gradlew assembleDebug assembleRelease
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew --max-workers=2 assembleDebug assembleRelease 2>&1 | tee gradle-build.log; then
+              exit 0
+            fi
+            if ! grep -Eqi 'HTTP 429|Too Many Requests|status code 429' gradle-build.log; then
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Maven Central rate-limited dependency resolution; retrying in $((attempt * 20)) seconds."
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
