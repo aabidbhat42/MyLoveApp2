@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# Avoid spending runner time building superseded commits on the same branch or PR.
+concurrency:
+  group: android-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
