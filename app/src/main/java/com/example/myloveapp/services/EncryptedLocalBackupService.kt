@@ -297,7 +297,8 @@ class EncryptedLocalBackupService(
 
         try {
             val stagedPhotos = File(pending, "photos")
-            require(archive.photoDirectory.copyRecursively(stagedPhotos, overwrite = false)) {
+            archive.photoDirectory.copyRecursively(stagedPhotos, overwrite = false)
+            require(stagedPhotos.isDirectory) {
                 "Could not preserve the validated photos for restore recovery."
             }
 
