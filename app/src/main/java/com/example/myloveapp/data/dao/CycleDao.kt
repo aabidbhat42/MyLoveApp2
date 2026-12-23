@@ -50,5 +50,4 @@ interface CycleDao {
     suspend fun deleteCycle(cycle: Cycle)
     @Query("DELETE FROM cycles")
     suspend fun deleteAllCycles()
-    suspend fun getAverageCycleLength(): Double?
 }
