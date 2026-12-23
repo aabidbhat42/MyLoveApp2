@@ -29,10 +29,10 @@ interface CycleDao {
         endDate: Long?,
         excludeCycleId: Long = 0
     ): Cycle?
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCycle(cycle: Cycle): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAllCycles(cycles: List<Cycle>)
 
     @Transaction
