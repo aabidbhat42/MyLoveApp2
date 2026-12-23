@@ -71,10 +71,17 @@ class CycleTrackerServiceTest {
     fun datePickerAndStoredCalendarDatesRemainStableAcrossTimeZones() {
         val selectedDate = LocalDate.parse("2026-01-01")
         val datePickerMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val canonical = datePickerMillisToUtcDateMillis(datePickerMillis)
-        assertEquals(datePickerMillis, canonical)
-        listOf("America/Los_Angeles", "Asia/Tokyo", "Pacific/Auckland").forEach { zoneName ->
-            assertEquals(selectedDate, Instant.ofEpochMilli(canonical).atZone(ZoneId.of(zoneName)).toLocalDate())
+        val originalZone = java.util.TimeZone.getDefault()
+        try {
+            listOf("America/Los_Angeles", "Asia/Tokyo", "Pacific/Auckland").forEach { zoneName ->
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zoneName))
+                val canonical = datePickerMillisToUtcDateMillis(datePickerMillis)
+                assertEquals(datePickerMillis, canonical)
+                assertEquals(1, service.getCycleDayAtDate(canonical, canonical))
+                assertEquals(selectedDate, Instant.ofEpochMilli(canonical).atZone(ZoneOffset.UTC).toLocalDate())
+            }
+        } finally {
+            java.util.TimeZone.setDefault(originalZone)
         }
     }
 
