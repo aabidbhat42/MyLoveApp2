@@ -133,16 +133,19 @@ class EncryptedLocalBackupService(
 
             val salt = ByteArray(16).also(SecureRandom()::nextBytes)
             val nonce = ByteArray(12).also(SecureRandom()::nextBytes)
+            val kdfAlgorithm = BackupEncryption.preferredKdfAlgorithm()
             val header = BackupEncryption.createHeader(
                 salt = salt,
                 nonce = nonce,
-                iterations = BackupEncryption.DEFAULT_ITERATIONS
+                iterations = BackupEncryption.DEFAULT_ITERATIONS,
+                kdfAlgorithm = kdfAlgorithm
             )
             val cipher = BackupEncryption.createCipher(
                 passphrase = passphrase,
                 salt = salt,
                 nonce = nonce,
                 iterations = BackupEncryption.DEFAULT_ITERATIONS,
+                kdfAlgorithm = kdfAlgorithm,
                 mode = Cipher.ENCRYPT_MODE,
                 authenticatedHeader = header
             )
@@ -238,14 +241,19 @@ class EncryptedLocalBackupService(
             require(iterations in BackupEncryption.MIN_ITERATIONS..MAX_KDF_ITERATIONS) {
                 "The backup has invalid encryption parameters."
             }
+            val kdfAlgorithm = input.readInt()
+            require(kdfAlgorithm in BackupEncryption.KDF_SHA1..BackupEncryption.KDF_SHA256) {
+                "The backup uses an unsupported key-derivation algorithm."
+            }
             val salt = ByteArray(16).also(input::readFully)
             val nonce = ByteArray(12).also(input::readFully)
-            val header = BackupEncryption.createHeader(salt, nonce, iterations)
+            val header = BackupEncryption.createHeader(salt, nonce, iterations, kdfAlgorithm)
             val cipher = BackupEncryption.createCipher(
                 passphrase = passphrase,
                 salt = salt,
                 nonce = nonce,
                 iterations = iterations,
+                kdfAlgorithm = kdfAlgorithm,
                 mode = Cipher.DECRYPT_MODE,
                 authenticatedHeader = header
             )
@@ -471,17 +479,39 @@ internal object BackupEncryption {
     val MAGIC: ByteArray = "MLVEBKP1".toByteArray(StandardCharsets.US_ASCII)
     const val DEFAULT_ITERATIONS = 310_000
     const val MIN_ITERATIONS = 100_000
+    const val KDF_SHA1 = 1
+    const val KDF_SHA256 = 2
     private const val KEY_BITS = 256
     private const val GCM_TAG_BITS = 128
 
-    fun createHeader(salt: ByteArray, nonce: ByteArray, iterations: Int): ByteArray {
+    /**
+     * SHA-256 PBKDF2 is preferred where the Android provider supports it.
+     * Android 7.x lacks that factory, so the archive records a PBKDF2-SHA1
+     * compatibility choice that can still be restored on newer devices.
+     */
+    fun preferredKdfAlgorithm(): Int =
+        try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            KDF_SHA256
+        } catch (_: java.security.NoSuchAlgorithmException) {
+            KDF_SHA1
+        }
+
+    fun createHeader(
+        salt: ByteArray,
+        nonce: ByteArray,
+        iterations: Int,
+        kdfAlgorithm: Int
+    ): ByteArray {
         require(salt.size == 16)
         require(nonce.size == 12)
+        require(kdfAlgorithm in KDF_SHA1..KDF_SHA256)
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { header ->
             header.write(MAGIC)
             header.writeInt(1)
             header.writeInt(iterations)
+            header.writeInt(kdfAlgorithm)
             header.write(salt)
             header.write(nonce)
         }
@@ -493,20 +523,24 @@ internal object BackupEncryption {
         salt: ByteArray,
         nonce: ByteArray,
         iterations: Int,
+        kdfAlgorithm: Int,
         mode: Int,
         authenticatedHeader: ByteArray
     ): Cipher {
         require(passphrase.length >= 12)
         require(iterations in MIN_ITERATIONS..1_000_000)
+        val kdfName = when (kdfAlgorithm) {
+            KDF_SHA1 -> "PBKDF2WithHmacSHA1"
+            KDF_SHA256 -> "PBKDF2WithHmacSHA256"
+            else -> throw IllegalArgumentException("Unsupported backup key-derivation algorithm.")
+        }
         val passwordChars = passphrase.toCharArray()
         val spec = PBEKeySpec(passwordChars, salt, iterations, KEY_BITS)
         val keyBytes = try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                .generateSecret(spec)
-                .encoded
+            SecretKeyFactory.getInstance(kdfName).generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
-            passwordChars.fill('\u0000')
+            passwordChars.fill('\\u0000')
         }
 
         return try {

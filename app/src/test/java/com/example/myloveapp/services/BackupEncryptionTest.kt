@@ -18,7 +18,8 @@ class BackupEncryptionTest {
         val header = BackupEncryption.createHeader(
             salt,
             nonce,
-            BackupEncryption.DEFAULT_ITERATIONS
+            BackupEncryption.DEFAULT_ITERATIONS,
+            BackupEncryption.preferredKdfAlgorithm()
         )
         val original = "MyLoveApp private backup payload".toByteArray()
 
@@ -28,6 +29,7 @@ class BackupEncryptionTest {
             salt,
             nonce,
             BackupEncryption.DEFAULT_ITERATIONS,
+            BackupEncryption.preferredKdfAlgorithm(),
             Cipher.ENCRYPT_MODE,
             header
         )
@@ -38,6 +40,7 @@ class BackupEncryptionTest {
             salt,
             nonce,
             BackupEncryption.DEFAULT_ITERATIONS,
+            BackupEncryption.preferredKdfAlgorithm(),
             Cipher.DECRYPT_MODE,
             header
         )
@@ -57,7 +60,8 @@ class BackupEncryptionTest {
         val header = BackupEncryption.createHeader(
             salt,
             nonce,
-            BackupEncryption.DEFAULT_ITERATIONS
+            BackupEncryption.DEFAULT_ITERATIONS,
+            BackupEncryption.preferredKdfAlgorithm()
         )
         val encrypted = ByteArrayOutputStream()
         val encryptor = BackupEncryption.createCipher(
@@ -65,6 +69,7 @@ class BackupEncryptionTest {
             salt,
             nonce,
             BackupEncryption.DEFAULT_ITERATIONS,
+            BackupEncryption.preferredKdfAlgorithm(),
             Cipher.ENCRYPT_MODE,
             header
         )
@@ -76,6 +81,7 @@ class BackupEncryptionTest {
             salt,
             nonce,
             BackupEncryption.DEFAULT_ITERATIONS,
+            BackupEncryption.preferredKdfAlgorithm(),
             Cipher.DECRYPT_MODE,
             alteredHeader
         )
