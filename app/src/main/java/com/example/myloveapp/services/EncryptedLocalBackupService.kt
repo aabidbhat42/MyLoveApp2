@@ -447,7 +447,7 @@ class EncryptedLocalBackupService(
 
         require(payload.photos.size <= MAX_PHOTOS)
         val photoNames = payload.photos.map { it.fileName }
-        require(photoNames.all(::isSafePhotoName) && photoNames.distinct().size == photoNames.size) {
+        require(photoNames.all(::isSafeBackupPhotoName) && photoNames.distinct().size == photoNames.size) {
             "The backup contains invalid photo metadata."
         }
         require(photoNames.toSet() == extractedPhotoNames) {
