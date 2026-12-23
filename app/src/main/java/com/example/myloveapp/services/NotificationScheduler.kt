@@ -153,9 +153,9 @@ class NotificationScheduler(private val context: Context) {
                 school = school,
                 date = date
             )
-            prayerTimes.forEach { prayerTime ->
+            prayerTimes.forEach prayerLoop@ { prayerTime ->
                 val triggerAt = prayerTime.time.time
-                if (triggerAt <= now) return@forEach
+                if (triggerAt <= now) return@prayerLoop
 
                 val message = when (prayerTime.name) {
                     PrayerTimeService.FAJR -> "My love, time for Fajr 🌅"
