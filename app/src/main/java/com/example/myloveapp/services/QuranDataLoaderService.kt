@@ -317,10 +317,14 @@ class QuranDataLoaderService(private val context: Context) {
                         return null
                     }
                     
-                    // Extract audio - may be nested
-                    val audioObject = englishAyahMap["audio"] as? Map<*, *>
+                    // Use the global ayah number for the verified AlQuran Cloud recitation URL.
+                    val globalAyahNumber = (arabicAyahMap["number"] as? Number)?.toInt()
+                    val audioObject = arabicAyahMap["audio"] as? Map<*, *>
                     val audio = (audioObject?.get("audio") as? String)
-                        ?: (englishAyahMap["audio"] as? String)
+                        ?: (arabicAyahMap["audio"] as? String)
+                        ?: globalAyahNumber?.takeIf { it > 0 }?.let {
+                            "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3"
+                        }
                     
                     // Get metadata from Arabic ayah if available, otherwise from English
                     val sourceAyahMap = if (arabicAyahsList != null && index < arabicAyahsList.size) {
