@@ -448,6 +448,14 @@ class EncryptedLocalBackupService(
 
         if (hadPreviousPhotos) previousPhotos.deleteRecursively()
         photoStorageService.clearBitmapCache()
+
+        // The canonical backup already contains imported legacy fields. Mark
+        // the one-time importer complete so a later app launch cannot merge
+        // stale records from this device's former menstrual database.
+        appContext.getSharedPreferences("legacy_migration_state", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("menstrual_db_import_v1_completed", true)
+            .apply()
     }
 
     private fun validatePassphrase(passphrase: String) {
