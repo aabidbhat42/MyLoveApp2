@@ -54,7 +54,8 @@ class CycleTrackerViewModel(
             try {
                 val currentCycle = repository.getCurrentCycle()
                 if (currentCycle != null) {
-                    val avgLength = repository.getAverageCycleLength()?.toInt() ?: 28
+                    val historicalCycles = repository.getAllCyclesList()
+                    val avgLength = cycleTrackerService.calculateAverageCycleLength(historicalCycles)
                     val cycleDisplay = cycleTrackerService.getCycleDisplay(currentCycle, avgLength)
                     _currentCycleDisplay.value = cycleDisplay
                     
@@ -96,10 +97,12 @@ class CycleTrackerViewModel(
     fun logPeriodStart(startDate: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
             try {
-                val today = java.time.Instant.now()
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val zone = java.time.ZoneId.systemDefault()
+                val today = java.time.LocalDate.now(zone)
                 val selectedStartDate = java.time.Instant.ofEpochMilli(startDate)
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    .atZone(zone).toLocalDate()
+                val normalizedStartDate = selectedStartDate.atStartOfDay(zone)
+                    .toInstant().toEpochMilli()
                 if (selectedStartDate.isAfter(today)) {
                     _uiState.value = _uiState.value.copy(
                         error = "Period start date cannot be in the future."
@@ -108,13 +111,13 @@ class CycleTrackerViewModel(
                 }
 
                 val newCycle = Cycle(
-                    startDate = startDate,
+                    startDate = normalizedStartDate,
                     endDate = null,
                     avgLength = _uiState.value.avgCycleLength
                 )
                 val insertedId = repository.insertCycleIfNoOverlap(newCycle)
                 if (insertedId == -1L) {
-                    val overlappingCycle = repository.findOverlappingCycle(startDate, null)
+                    val overlappingCycle = repository.findOverlappingCycle(normalizedStartDate, null)
                     _uiState.value = _uiState.value.copy(
                         error = if (overlappingCycle?.endDate == null) {
                             "There is already an active period. End it before logging another."
@@ -147,12 +150,14 @@ class CycleTrackerViewModel(
                     )
                     return@launch
                 }
-                val today = java.time.Instant.now()
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val zone = java.time.ZoneId.systemDefault()
+                val today = java.time.LocalDate.now(zone)
                 val selectedEndDate = java.time.Instant.ofEpochMilli(endDate)
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    .atZone(zone).toLocalDate()
+                val normalizedEndDate = selectedEndDate.atStartOfDay(zone)
+                    .toInstant().toEpochMilli()
                 val selectedStartDate = java.time.Instant.ofEpochMilli(currentCycle.startDate)
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    .atZone(zone).toLocalDate()
                 if (selectedEndDate.isAfter(today)) {
                     _uiState.value = _uiState.value.copy(
                         error = "Period end date cannot be in the future."
@@ -167,7 +172,7 @@ class CycleTrackerViewModel(
                 }
                 val overlappingCycle = repository.findOverlappingCycle(
                     startDate = currentCycle.startDate,
-                    endDate = endDate,
+                    endDate = normalizedEndDate,
                     excludeCycleId = currentCycle.id
                 )
                 if (overlappingCycle != null) {
@@ -177,7 +182,7 @@ class CycleTrackerViewModel(
                     return@launch
                 }
 
-                val updatedCycle = currentCycle.copy(endDate = endDate)
+                val updatedCycle = currentCycle.copy(endDate = normalizedEndDate)
                 repository.updateCycle(updatedCycle)
                 loadCurrentCycle()
                 _uiState.value = _uiState.value.copy(
