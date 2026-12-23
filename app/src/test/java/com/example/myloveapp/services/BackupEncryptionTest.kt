@@ -30,10 +30,9 @@ class BackupEncryptionTest {
             Cipher.ENCRYPT_MODE,
             header
         )
-        val encryptedUpdate = encryptor.update(original)
-        if (encryptedUpdate != null) encrypted.write(encryptedUpdate)
-        val encryptedFinal = encryptor.doFinal()
-        if (encryptedFinal != null) encrypted.write(encryptedFinal)
+        CipherEncryptingOutputStream(encrypted, encryptor).use { output ->
+            output.write(original)
+        }
 
         val decryptor = BackupEncryption.createCipher(
             passphrase,
@@ -96,4 +95,44 @@ class BackupEncryptionTest {
 
         assertTrue(failedAuthentication)
     }
+    @Test
+    fun wrongPassphraseFailsAuthenticatedDecryption() {
+        val salt = ByteArray(16) { it.toByte() }
+        val nonce = ByteArray(12) { (it + 16).toByte() }
+        val kdf = BackupEncryption.preferredKdfAlgorithm()
+        val header = BackupEncryption.createHeader(
+            salt,
+            nonce,
+            BackupEncryption.DEFAULT_ITERATIONS,
+            kdf
+        )
+        val encrypted = ByteArrayOutputStream()
+        val encryptor = BackupEncryption.createCipher(
+            "correct-horse-battery-staple",
+            salt,
+            nonce,
+            BackupEncryption.DEFAULT_ITERATIONS,
+            kdf,
+            Cipher.ENCRYPT_MODE,
+            header
+        )
+        CipherEncryptingOutputStream(encrypted, encryptor).use {
+            it.write("private backup data".toByteArray())
+        }
+
+        val wrongPasswordCipher = BackupEncryption.createCipher(
+            "different-password-phrase",
+            salt,
+            nonce,
+            BackupEncryption.DEFAULT_ITERATIONS,
+            kdf,
+            Cipher.DECRYPT_MODE,
+            header
+        )
+        wrongPasswordCipher.update(encrypted.toByteArray())
+
+        assertTrue(runCatching { wrongPasswordCipher.doFinal() }.isFailure)
+    }
+
 }
+

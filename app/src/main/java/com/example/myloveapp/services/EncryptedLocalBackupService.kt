@@ -26,6 +26,7 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -119,6 +120,14 @@ class EncryptedLocalBackupService(
                 }
             }
 
+            val recordCounts = listOf(
+                cycles.size, moods.size, symptoms.size,
+                sleepEntries.size, availablePhotos.size, specialDates.size
+            )
+            require(recordCounts.all { it <= MAX_RECORDS_PER_TABLE }) {
+                "Your local data exceeds the supported backup record limit."
+            }
+
             val payload = BackupPayload(
                 exportedAtMillis = System.currentTimeMillis(),
                 cycles = cycles,
@@ -156,7 +165,10 @@ class EncryptedLocalBackupService(
 
                 ZipOutputStream(CipherEncryptingOutputStream(rawOutput, cipher)).use { zip ->
                     zip.putNextEntry(ZipEntry(JSON_ENTRY))
-                    val writer = OutputStreamWriter(zip, StandardCharsets.UTF_8)
+                    val writer = OutputStreamWriter(
+                        LimitedOutputStream(zip, MAX_JSON_BYTES),
+                        StandardCharsets.UTF_8
+                    )
                     gson.toJson(payload, writer)
                     writer.flush()
                     zip.closeEntry()
@@ -285,7 +297,14 @@ class EncryptedLocalBackupService(
 
                 // GCM authentication is checked here. Do not parse the ZIP
                 // until doFinal succeeds and verifies the authentication tag.
-                writePlaintextChunk(cipher.doFinal())
+                val finalPlaintext = try {
+                    cipher.doFinal()
+                } catch (_: AEADBadTagException) {
+                    throw IllegalArgumentException(
+                        "The backup password is incorrect or the backup file is damaged."
+                    )
+                }
+                writePlaintextChunk(finalPlaintext)
             }
         }
     }
@@ -503,6 +522,39 @@ class EncryptedLocalBackupService(
             output.write(buffer, 0, count)
         }
         return total
+    }
+}
+
+/**
+ * Limits metadata serialization without closing the ZIP stream underneath it.
+ */
+internal class LimitedOutputStream(
+    private val destination: OutputStream,
+    private val maximumBytes: Long
+) : OutputStream() {
+    private var bytesWritten = 0L
+
+    override fun write(value: Int) {
+        ensureCapacity(1)
+        destination.write(value)
+        bytesWritten += 1
+    }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        if (offset < 0 || length < 0 || length > buffer.size - offset) {
+            throw IndexOutOfBoundsException("Invalid buffer range.")
+        }
+        ensureCapacity(length.toLong())
+        destination.write(buffer, offset, length)
+        bytesWritten += length
+    }
+
+    override fun flush() = destination.flush()
+
+    private fun ensureCapacity(incomingBytes: Long) {
+        require(incomingBytes >= 0 && bytesWritten + incomingBytes <= maximumBytes) {
+            "The local data is too large for the supported backup metadata limit."
+        }
     }
 }
 
