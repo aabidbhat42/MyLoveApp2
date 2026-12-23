@@ -26,11 +26,11 @@ data class Cycle(
     val legacyMenstrualId: Int? = null
 )
 
-/** Helper data class for displaying cycle information. */
+/** Helper data class for displaying observed day and optional estimates. */
 data class CycleDisplay(
     val cycle: Cycle,
     val currentDay: Int,
-    val phase: CyclePhase,
+    val phase: CyclePhase?,
     val nextPeriodPrediction: Long?
 )
 
@@ -38,23 +38,38 @@ enum class CyclePhase {
     MENSTRUAL, FOLLICULAR, OVULATION, LUTEAL
 }
 
-fun getCyclePhase(day: Int): CyclePhase = when (day) {
-    in 1..5 -> CyclePhase.MENSTRUAL
-    in 6..13 -> CyclePhase.FOLLICULAR
-    in 14..16 -> CyclePhase.OVULATION
-    else -> CyclePhase.LUTEAL
+/**
+ * Phase ranges are approximate. Calendar dates alone cannot confirm ovulation.
+ * The mid-cycle estimate spans the usual 10–16 days before the next expected period.
+ */
+fun getCyclePhase(
+    day: Int,
+    cycleLength: Int?,
+    bleedingDays: Int?
+): CyclePhase? {
+    if (day < 1 || cycleLength == null || bleedingDays == null) return null
+    if (cycleLength !in 10..90 || bleedingDays !in 1..15) return null
+    if (day <= bleedingDays) return CyclePhase.MENSTRUAL
+
+    val estimatedWindowStart = maxOf(bleedingDays + 1, cycleLength - 16)
+    val estimatedWindowEnd = maxOf(estimatedWindowStart, cycleLength - 10)
+    return when {
+        day in estimatedWindowStart..estimatedWindowEnd -> CyclePhase.OVULATION
+        day < estimatedWindowStart -> CyclePhase.FOLLICULAR
+        else -> CyclePhase.LUTEAL
+    }
 }
 
 fun CyclePhase.getDisplayName(): String = when (this) {
     CyclePhase.MENSTRUAL -> "Menstrual"
     CyclePhase.FOLLICULAR -> "Follicular"
-    CyclePhase.OVULATION -> "Ovulation"
+    CyclePhase.OVULATION -> "Mid-cycle estimate"
     CyclePhase.LUTEAL -> "Luteal"
 }
 
 fun CyclePhase.getDescription(): String = when (this) {
-    CyclePhase.MENSTRUAL -> "Rest and self-care time"
-    CyclePhase.FOLLICULAR -> "Energy building phase"
-    CyclePhase.OVULATION -> "Peak energy and fertility"
-    CyclePhase.LUTEAL -> "Preparation phase"
+    CyclePhase.MENSTRUAL -> "Your recorded or usual bleeding days."
+    CyclePhase.FOLLICULAR -> "An approximate phase based on your usual cycle length."
+    CyclePhase.OVULATION -> "Approximate timing from your cycle history; this cannot confirm ovulation."
+    CyclePhase.LUTEAL -> "An approximate phase before your next estimated period."
 }

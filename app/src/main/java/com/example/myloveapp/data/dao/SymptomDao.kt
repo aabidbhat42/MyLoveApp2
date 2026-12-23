@@ -16,6 +16,10 @@ interface SymptomDao {
      */
     @Query("SELECT * FROM symptoms WHERE cycleId = :cycleId ORDER BY date DESC")
     fun getSymptomsForCycle(cycleId: Long): Flow<List<Symptom>>
+
+    /** Observe symptom history across all cycles. */
+    @Query("SELECT * FROM symptoms ORDER BY date DESC")
+    fun getAllSymptoms(): Flow<List<Symptom>>
     
     /**
      * Get all symptoms for a specific cycle as list (for ML training)

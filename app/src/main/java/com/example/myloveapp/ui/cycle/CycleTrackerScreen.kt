@@ -13,10 +13,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import com.example.myloveapp.data.models.CyclePhase
 import com.example.myloveapp.data.models.MoodType
 import com.example.myloveapp.data.models.SymptomType
-import com.example.myloveapp.data.models.getCyclePhase
 import com.example.myloveapp.data.models.getDisplayName
 import com.example.myloveapp.data.models.getDescription
 
@@ -114,10 +120,16 @@ fun CycleTrackerScreen(
                     dailyMessage = dailyMessage,
                     mlConfidence = cycleState.mlConfidence,
                     avgCycleLength = cycleState.avgCycleLength,
+                    typicalBleedingDays = cycleState.typicalBleedingDays,
+                    requiresInitialSetup = !cycleState.initialSetupComplete,
+                    onSetUpTracking = { start, end, cycleLength, bleedingDays ->
+                        cycleViewModel.setUpTracking(start, end, cycleLength, bleedingDays)
+                    },
                     onLogPeriodStart = { date -> cycleViewModel.logPeriodStart(date) },
                     onLogPeriodEnd = { date -> cycleViewModel.logPeriodEnd(date) }
                 )
                 1 -> LogTab(
+                    hasCycle = cycleState.cycles.isNotEmpty(),
                     onLogMood = { type, notes, sleep, stress ->
                         moodViewModel.logMood(type, notes, sleep, stress)
                     },
@@ -138,7 +150,9 @@ fun CycleTrackerScreen(
 }
 
 /**
- * Dashboard tab showing cycle info, predictions, and daily message
+ * Dashboard tab showing cycle info, predictions, and daily message.
+ * The setup card keeps the existing pastel card layout while collecting the user's
+ * actual starting data before making estimates.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,14 +161,33 @@ fun DashboardTab(
     predictedMood: Pair<MoodType, Double>?,
     dailyMessage: String?,
     mlConfidence: String,
-    avgCycleLength: Int,
+    avgCycleLength: Int?,
+    typicalBleedingDays: Int?,
+    requiresInitialSetup: Boolean,
+    onSetUpTracking: (Long, Long?, Int, Int) -> Unit,
     onLogPeriodStart: (Long) -> Unit,
     onLogPeriodEnd: (Long) -> Unit
 ) {
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showEndDatePicker by remember { mutableStateOf(false) }
-    val startDatePickerState = rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis())
-    val endDatePickerState = rememberDatePickerState(initialSelectedDateMillis = System.currentTimeMillis())
+    var showSetupDialog by remember { mutableStateOf(false) }
+    val todayPickerMillis = remember {
+        com.example.myloveapp.services.localDateToDatePickerMillis(
+            LocalDate.now(ZoneId.systemDefault())
+        )
+    }
+    val startDatePickerState = rememberDatePickerState(initialSelectedDateMillis = todayPickerMillis)
+    val endDatePickerState = rememberDatePickerState(initialSelectedDateMillis = todayPickerMillis)
+
+    if (showSetupDialog) {
+        CycleSetupDialog(
+            onDismiss = { showSetupDialog = false },
+            onSave = { start, end, cycleLength, bleedingDays ->
+                onSetUpTracking(start, end, cycleLength, bleedingDays)
+                showSetupDialog = false
+            }
+        )
+    }
 
     if (showStartDatePicker) {
         DatePickerDialog(
@@ -171,9 +204,7 @@ fun DashboardTab(
             dismissButton = {
                 TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") }
             }
-        ) {
-            DatePicker(state = startDatePickerState)
-        }
+        ) { DatePicker(state = startDatePickerState) }
     }
 
     if (showEndDatePicker) {
@@ -191,92 +222,102 @@ fun DashboardTab(
             dismissButton = {
                 TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") }
             }
-        ) {
-            DatePicker(state = endDatePickerState)
-        }
+        ) { DatePicker(state = endDatePickerState) }
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            // Daily message card
-            dailyMessage?.let { message ->
+        if (requiresInitialSetup) {
+            item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFFFFE5F1)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE5F1))
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Text("Start with your cycle", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(
-                            text = "💌 Today's Message",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
+                            "Add the first day of your most recent period and your usual cycle lengths. " +
+                                "Your dates stay on this device.",
+                            fontSize = 14.sp
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = message,
-                            fontSize = 16.sp
-                        )
+                        Button(
+                            onClick = { showSetupDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Set up tracking") }
                     }
                 }
             }
         }
-        
+
         item {
-            // Cycle info card
+            dailyMessage?.let { message ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE5F1))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("💌 Today's Message", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(message, fontSize = 16.sp)
+                    }
+                }
+            }
+        }
+
+        item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFFE8F5E9)
-                )
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Text(
-                        text = "📅 Cycle Information",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("📅 Cycle Information", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Spacer(modifier = Modifier.height(12.dp))
-                    
+
                     if (cycleDisplay != null) {
                         Text(
-                            text = "Day ${cycleDisplay.currentDay} of cycle",
+                            "Day ${cycleDisplay.currentDay} of cycle",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Phase: ${cycleDisplay.phase.getDisplayName()}",
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            text = cycleDisplay.phase.getDescription(),
+                        cycleDisplay.phase?.let { phase ->
+                            Text("Estimated phase: ${phase.getDisplayName()}", fontSize = 14.sp)
+                            Text(phase.getDescription(), fontSize = 12.sp, color = Color.Gray)
+                        } ?: Text(
+                            "Phase estimate needs your usual period and cycle lengths.",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         cycleDisplay.nextPeriodPrediction?.let { nextPeriod ->
                             Text(
-                                text = "Next period predicted: ${formatDate(nextPeriod)}",
+                                "Estimated next period: ${formatDate(nextPeriod)}",
                                 fontSize = 14.sp,
                                 color = Color.Gray
                             )
-                        }
+                            Text(
+                                "This date is based on your cycle history and may vary.",
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
+                        } ?: Text(
+                            "Add another period start or your usual cycle length to estimate the next date.",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
                     } else {
                         Text(
-                            text = "No active cycle. Log period start to begin tracking.",
+                            "Log your most recent period to begin tracking.",
                             fontSize = 14.sp,
                             color = Color.Gray
                         )
                     }
-                    
+
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -284,89 +325,183 @@ fun DashboardTab(
                     ) {
                         Button(
                             onClick = {
-                                startDatePickerState.selectedDateMillis = System.currentTimeMillis()
+                                startDatePickerState.selectedDateMillis = todayPickerMillis
                                 showStartDatePicker = true
                             },
+                            enabled = cycleDisplay == null || cycleDisplay.cycle.endDate != null,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Start Period")
-                        }
+                        ) { Text("Start Period") }
                         if (cycleDisplay != null && cycleDisplay.cycle.endDate == null) {
                             OutlinedButton(
                                 onClick = {
-                                    endDatePickerState.selectedDateMillis = System.currentTimeMillis()
+                                    endDatePickerState.selectedDateMillis = todayPickerMillis
                                     showEndDatePicker = true
                                 },
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Text("End Period")
-                            }
+                            ) { Text("End Period") }
                         }
                     }
                 }
             }
         }
-        
+
         item {
-            // Predicted mood card
             predictedMood?.let { (mood, confidence) ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFFE3F2FD)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        Text(
-                            text = "🤖 AI Mood Prediction",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("Mood pattern estimate", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Predicted: ${mood.displayName}",
+                            "Most common estimate: ${mood.displayName}",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Confidence: ${(confidence * 100).toInt()}%",
-                            fontSize = 14.sp,
-                            color = Color.Gray
-                        )
-                        Text(
-                            text = "Model confidence: $mlConfidence",
-                            fontSize = 12.sp,
-                            color = Color.Gray
-                        )
+                        Text("Pattern match: ${(confidence * 100).toInt()}%", fontSize = 14.sp, color = Color.Gray)
+                        Text(mlConfidence, fontSize = 12.sp, color = Color.Gray)
                     }
                 }
             }
         }
-        
+
         item {
-            // Stats card
-            Card(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Text(
-                        text = "📊 Statistics",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("📊 Statistics", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Average Cycle Length: $avgCycleLength days",
+                        avgCycleLength?.let { "Typical cycle length: $it days" }
+                            ?: "Typical cycle length: add your usual length or log more periods",
                         fontSize = 14.sp
                     )
+                    typicalBleedingDays?.let {
+                        Text("Usual period length: $it days", fontSize = 14.sp)
+                    }
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CycleSetupDialog(
+    onDismiss: () -> Unit,
+    onSave: (Long, Long?, Int, Int) -> Unit
+) {
+    val startPickerState = rememberDatePickerState()
+    val endPickerState = rememberDatePickerState()
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
+    var cycleLengthText by remember { mutableStateOf("") }
+    var bleedingDaysText by remember { mutableStateOf("") }
+    var periodHasEnded by remember { mutableStateOf<Boolean?>(null) }
+
+    val cycleLength = cycleLengthText.toIntOrNull()
+    val bleedingDays = bleedingDaysText.toIntOrNull()
+    val canSave = startPickerState.selectedDateMillis != null &&
+        cycleLength != null && cycleLength in 10..90 &&
+        bleedingDays != null && bleedingDays in 1..15 &&
+        periodHasEnded != null &&
+        (periodHasEnded != true || endPickerState.selectedDateMillis != null)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set up cycle tracking") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Use the first day of your most recent period and your usual cycle lengths.")
+                OutlinedButton(
+                    onClick = { showStartPicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        startPickerState.selectedDateMillis?.let { "Period started: ${formatPickerDate(it)}" }
+                            ?: "Choose period start date"
+                    )
+                }
+                OutlinedTextField(
+                    value = cycleLengthText,
+                    onValueChange = { cycleLengthText = it.filter(Char::isDigit).take(2) },
+                    label = { Text("Usual cycle length (10–90 days)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = bleedingDaysText,
+                    onValueChange = { bleedingDaysText = it.filter(Char::isDigit).take(2) },
+                    label = { Text("Usual period length (1–15 days)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Has the most recent period ended?")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = periodHasEnded == true,
+                        onClick = { periodHasEnded = true },
+                        label = { Text("Yes, it ended") }
+                    )
+                    FilterChip(
+                        selected = periodHasEnded == false,
+                        onClick = { periodHasEnded = false },
+                        label = { Text("Still ongoing") }
+                    )
+                }
+                if (periodHasEnded == true) {
+                    OutlinedButton(
+                        onClick = { showEndPicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            endPickerState.selectedDateMillis?.let { "Period ended: ${formatPickerDate(it)}" }
+                                ?: "Choose period end date"
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSave,
+                onClick = {
+                    val start = startPickerState.selectedDateMillis ?: return@TextButton
+                    val length = cycleLength ?: return@TextButton
+                    val bleeding = bleedingDays ?: return@TextButton
+                    onSave(start, if (periodHasEnded == true) endPickerState.selectedDateMillis else null, length, bleeding)
+                }
+            ) { Text("Save starting data") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+
+    if (showStartPicker) {
+        DatePickerDialog(
+            onDismissRequest = { showStartPicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = startPickerState.selectedDateMillis != null,
+                    onClick = { showStartPicker = false }
+                ) { Text("Choose date") }
+            },
+            dismissButton = { TextButton(onClick = { showStartPicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = startPickerState) }
+    }
+    if (showEndPicker) {
+        DatePickerDialog(
+            onDismissRequest = { showEndPicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = endPickerState.selectedDateMillis != null,
+                    onClick = { showEndPicker = false }
+                ) { Text("Choose date") }
+            },
+            dismissButton = { TextButton(onClick = { showEndPicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = endPickerState) }
     }
 }
 
@@ -375,6 +510,7 @@ fun DashboardTab(
  */
 @Composable
 fun LogTab(
+    hasCycle: Boolean,
     onLogMood: (MoodType, String, Float?, Int?) -> Unit,
     onLogSymptom: (SymptomType, Int) -> Unit
 ) {
@@ -384,11 +520,26 @@ fun LogTab(
     var stressLevel by remember { mutableStateOf("") }
     var selectedSymptom by remember { mutableStateOf<SymptomType?>(null) }
     var intensity by remember { mutableStateOf(3) }
-    
+    val parsedSleepHours = sleepHours.toFloatOrNull()
+    val parsedStressLevel = stressLevel.toIntOrNull()
+    val invalidSleepHours = sleepHours.isNotBlank() &&
+        (parsedSleepHours == null || !parsedSleepHours.isFinite() || parsedSleepHours !in 0f..24f)
+    val invalidStressLevel = stressLevel.isNotBlank() &&
+        (parsedStressLevel == null || parsedStressLevel !in 1..5)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (!hasCycle) {
+            item {
+                Text(
+                    "Set up tracking or record a period start before logging mood and symptoms.",
+                    color = Color.Gray
+                )
+            }
+        }
+
         item {
             Text(
                 text = "Log Mood",
@@ -437,13 +588,19 @@ fun LogTab(
                 OutlinedTextField(
                     value = sleepHours,
                     onValueChange = { sleepHours = it },
-                    label = { Text("Sleep Hours") },
+                    label = { Text("Sleep Hours (0–24)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = invalidSleepHours,
+                    supportingText = if (invalidSleepHours) ({ Text("Enter a value from 0 to 24.") }) else null,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = stressLevel,
-                    onValueChange = { stressLevel = it },
-                    label = { Text("Stress (1-5)") },
+                    onValueChange = { stressLevel = it.filter(Char::isDigit).take(1) },
+                    label = { Text("Stress (1–5)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = invalidStressLevel,
+                    supportingText = if (invalidStressLevel) ({ Text("Enter 1 to 5.") }) else null,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -453,16 +610,19 @@ fun LogTab(
             Button(
                 onClick = {
                     selectedMood?.let { mood ->
-                        val sleep = sleepHours.toFloatOrNull()
-                        val stress = stressLevel.toIntOrNull()?.coerceIn(1, 5)
-                        onLogMood(mood, notes, sleep, stress)
+                        onLogMood(
+                            mood,
+                            notes,
+                            if (sleepHours.isBlank()) null else parsedSleepHours,
+                            if (stressLevel.isBlank()) null else parsedStressLevel
+                        )
                         notes = ""
                         sleepHours = ""
                         stressLevel = ""
                         selectedMood = null
                     }
                 },
-                enabled = selectedMood != null,
+                enabled = hasCycle && selectedMood != null && !invalidSleepHours && !invalidStressLevel,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Log Mood")
@@ -521,7 +681,7 @@ fun LogTab(
                         intensity = 3
                     }
                 },
-                enabled = selectedSymptom != null,
+                enabled = hasCycle && selectedSymptom != null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Log Symptom")
@@ -546,13 +706,12 @@ fun HistoryTab(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(
-                text = "Recent Moods",
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
+            Text("Recent Moods", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
-        
+        if (recentMoods.isEmpty()) {
+            item { Text("No moods logged for this cycle yet.", fontSize = 14.sp, color = Color.Gray) }
+        }
+
         items(recentMoods) { mood ->
             Card(
                 modifier = Modifier.fillMaxWidth()
@@ -598,6 +757,10 @@ fun HistoryTab(
             )
         }
         
+        if (recentSymptoms.isEmpty()) {
+            item { Text("No symptoms logged for this cycle yet.", fontSize = 14.sp, color = Color.Gray) }
+        }
+
         items(recentSymptoms) { symptom ->
             Card(
                 modifier = Modifier.fillMaxWidth()
@@ -710,6 +873,11 @@ fun HistoryTab(
 /**
  * Helper function to format date
  */
+private fun formatPickerDate(timestamp: Long): String {
+    val localDate = Instant.ofEpochMilli(timestamp).atZone(ZoneOffset.UTC).toLocalDate()
+    return localDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy", java.util.Locale.getDefault()))
+}
+
 private fun formatDate(timestamp: Long): String {
     val date = java.util.Date(timestamp)
     val format = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault())

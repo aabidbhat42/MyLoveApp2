@@ -45,6 +45,7 @@ class CycleRepository(
     
     // Mood operations
     fun getMoodsForCycle(cycleId: Long): Flow<List<Mood>> = moodDao.getMoodsForCycle(cycleId)
+    fun getAllMoods(): Flow<List<Mood>> = moodDao.getAllMoods()
     
     suspend fun getMoodsForCycleList(cycleId: Long): List<Mood> = moodDao.getMoodsForCycleList(cycleId)
     
@@ -62,6 +63,7 @@ class CycleRepository(
     
     // Symptom operations
     fun getSymptomsForCycle(cycleId: Long): Flow<List<Symptom>> = symptomDao.getSymptomsForCycle(cycleId)
+    fun getAllSymptoms(): Flow<List<Symptom>> = symptomDao.getAllSymptoms()
     
     suspend fun getSymptomsForCycleList(cycleId: Long): List<Symptom> = symptomDao.getSymptomsForCycleList(cycleId)
     

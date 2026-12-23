@@ -16,6 +16,10 @@ interface MoodDao {
      */
     @Query("SELECT * FROM moods WHERE cycleId = :cycleId ORDER BY date DESC")
     fun getMoodsForCycle(cycleId: Long): Flow<List<Mood>>
+
+    /** Observe mood history across all cycles. */
+    @Query("SELECT * FROM moods ORDER BY date DESC")
+    fun getAllMoods(): Flow<List<Mood>>
     
     /**
      * Get all moods for a specific cycle as list (for ML training)

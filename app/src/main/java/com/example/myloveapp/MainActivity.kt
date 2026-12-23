@@ -43,6 +43,7 @@ import com.example.myloveapp.menstrual.LegacyMenstrualDataImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.myloveapp.repository.CycleRepository
+import com.example.myloveapp.repository.CycleProfileRepository
 import com.example.myloveapp.services.CycleTrackerService
 import com.example.myloveapp.services.MoodPredictionService
 import com.example.myloveapp.services.MessageGeneratorService
@@ -145,13 +146,14 @@ fun AppContent() {
         }
         startupReady = true
     }
-    val cycleRepository = remember { 
+    val cycleRepository = remember {
         CycleRepository(
             cycleDatabase.cycleDao(),
             cycleDatabase.moodDao(),
             cycleDatabase.symptomDao()
         )
     }
+    val cycleProfileRepository = remember { CycleProfileRepository(context) }
     val cycleTrackerService = remember { CycleTrackerService() }
     val moodPredictionService = remember { MoodPredictionService() }
     val messageGenerator = remember { MessageGeneratorService() }
@@ -160,14 +162,12 @@ fun AppContent() {
             cycleRepository,
             cycleTrackerService,
             moodPredictionService,
-            messageGenerator
+            messageGenerator,
+            cycleProfileRepository
         )
     }
     val moodMonitorViewModel = remember {
-        MoodMonitorViewModel(
-            cycleRepository,
-            cycleTrackerService
-        )
+        MoodMonitorViewModel(cycleRepository)
     }
     
     // Sleep tracker services
