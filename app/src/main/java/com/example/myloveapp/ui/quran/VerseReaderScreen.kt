@@ -194,16 +194,20 @@ fun VerseCard(
     var isPlaying by remember { mutableStateOf(false) }
     var mediaPlayer: MediaPlayer? by remember { mutableStateOf(null) }
     var displayedTranslation by remember { mutableStateOf(ayah.translation ?: "") }
-    
+    var romanUrduAvailable by remember { mutableStateOf(false) }
+
     // Load translation based on language preference
     LaunchedEffect(ayah, translationLanguage) {
         if (translationLanguage == TranslationPreferenceRepository.LANGUAGE_ROMAN_URDU) {
             // Fetch Roman Urdu translation (suspend function)
-            displayedTranslation = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val romanUrdu = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 romanUrduService.getTranslation(surahNumber, ayah.numberInSurah)
-            } ?: (ayah.translation ?: "")
+            }
+            romanUrduAvailable = !romanUrdu.isNullOrBlank()
+            displayedTranslation = romanUrdu ?: (ayah.translation ?: "")
         } else {
-            // Use English translation from data
+            // Use Sahih International English translation from the Quran data.
+            romanUrduAvailable = false
             displayedTranslation = ayah.translation ?: ""
         }
     }
@@ -302,6 +306,15 @@ fun VerseCard(
                 Divider(
                     color = IslamicGold.copy(alpha = 0.3f),
                     modifier = Modifier.padding(vertical = 4.dp)
+                )
+                Text(
+                    text = when {
+                        translationLanguage == TranslationPreferenceRepository.LANGUAGE_ROMAN_URDU && romanUrduAvailable -> "Roman Urdu meaning"
+                        translationLanguage == TranslationPreferenceRepository.LANGUAGE_ROMAN_URDU -> "Roman Urdu not available for this ayah · showing English"
+                        else -> "English translation · Sahih International"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = displayedTranslation,
