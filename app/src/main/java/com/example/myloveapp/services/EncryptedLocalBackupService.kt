@@ -173,11 +173,21 @@ class EncryptedLocalBackupService(
                     writer.flush()
                     zip.closeEntry()
 
+                    var streamedPhotoBytes = 0L
                     availablePhotos.forEach { photo ->
                         val photoPath = photoStorageService.getPhotoPath(photo.fileName)
                             ?: throw IllegalStateException("A memory photo disappeared during backup.")
                         zip.putNextEntry(ZipEntry("photos/${photo.fileName}"))
-                        FileInputStream(photoPath).use { it.copyTo(zip) }
+                        val copiedBytes = FileInputStream(photoPath).use {
+                            copyWithLimit(it, zip, MAX_PHOTO_BYTES)
+                        }
+                        require(copiedBytes > 0L) {
+                            "A memory photo became empty during backup."
+                        }
+                        streamedPhotoBytes += copiedBytes
+                        require(streamedPhotoBytes <= MAX_TOTAL_PHOTO_BYTES) {
+                            "Memory photos exceed the 512 MB backup limit."
+                        }
                         zip.closeEntry()
                     }
                     zip.finish()
