@@ -189,7 +189,7 @@ class PrayerTimeService {
 
         try {
             val today = date ?: SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
-            val url = okhttp3.HttpUrl.parse("$BASE_URL/byCity/$today")!!.newBuilder()
+            val url = okhttp3.HttpUrl.parse("https://api.aladhan.com/v1/timingsByCity/$today")!!.newBuilder()
                 .addQueryParameter("city", cleanCity)
                 .addQueryParameter("country", cleanCountry)
                 .addQueryParameter("method", method.toString())
