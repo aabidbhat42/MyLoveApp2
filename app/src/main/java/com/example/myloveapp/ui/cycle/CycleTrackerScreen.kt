@@ -39,8 +39,21 @@ fun CycleTrackerScreen(
     val moodState by moodViewModel.uiState.collectAsState()
     val recentMoods by moodViewModel.recentMoods.collectAsState()
     val recentSymptoms by moodViewModel.recentSymptoms.collectAsState()
-    
+    val cycleSnackbarHostState = remember { SnackbarHostState() }
+
     var selectedTab by remember { mutableStateOf(0) }
+
+    LaunchedEffect(cycleState.error, cycleState.successMessage) {
+        val message = cycleState.error ?: cycleState.successMessage
+        if (!message.isNullOrBlank()) {
+            cycleSnackbarHostState.showSnackbar(message)
+            if (cycleState.error != null) {
+                cycleViewModel.clearError()
+            } else {
+                cycleViewModel.clearSuccessMessage()
+            }
+        }
+    }
     
     // Handle error/success messages
     LaunchedEffect(moodState.error) {
@@ -57,6 +70,7 @@ fun CycleTrackerScreen(
     }
     
     Scaffold(
+        snackbarHost = { SnackbarHost(cycleSnackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Cycle & Mood Tracker") },
