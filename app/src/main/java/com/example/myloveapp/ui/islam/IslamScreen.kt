@@ -362,6 +362,14 @@ fun DailyVerseSection(
                         }
                     }
                     
+                    if (translationLanguage == "roman_urdu") {
+                        Text(
+                            text = "Roman Urdu coverage is limited; English is shown when a local meaning is unavailable.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     // Display translation text
                     if (displayedTranslation.isNotEmpty()) {
                         Text(
