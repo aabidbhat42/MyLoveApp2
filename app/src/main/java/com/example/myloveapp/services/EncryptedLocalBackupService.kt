@@ -281,9 +281,10 @@ class EncryptedLocalBackupService(
         if (completedRestoreMarker.isFile) {
             // The database transaction and completion marker were committed.
             // Cleanup may have been interrupted, but the new data is complete.
-            pending.deleteRecursively()
-            File(appContext.filesDir, "memories_restore_install").deleteRecursively()
-            completedRestoreMarker.delete()
+            val pendingClean = !pending.exists() || pending.deleteRecursively()
+            val installDirectory = File(appContext.filesDir, "memories_restore_install")
+            val installClean = !installDirectory.exists() || installDirectory.deleteRecursively()
+            if (pendingClean && installClean) completedRestoreMarker.delete()
             cleanupAbandonedRestoreStaging()
             return@withContext
         }
@@ -305,6 +306,7 @@ class EncryptedLocalBackupService(
     }
 
     private fun cleanupAbandonedRestoreStaging() {
+        File(appContext.filesDir, "restore_committed.tmp").delete()
         appContext.filesDir.listFiles()
             ?.filter { it.name.startsWith("memories_restore_") }
             ?.forEach { it.deleteRecursively() }
@@ -698,10 +700,10 @@ class EncryptedLocalBackupService(
             "Could not persist the restore completion marker."
         }
 
-        previousPhotos.deleteRecursively()
-        pendingRestore.deleteRecursively()
-        File(appContext.filesDir, "memories_restore_install").deleteRecursively()
-        completedRestoreMarker.delete()
+        val pendingClean = !pendingRestore.exists() || pendingRestore.deleteRecursively()
+        val installDirectory = File(appContext.filesDir, "memories_restore_install")
+        val installClean = !installDirectory.exists() || installDirectory.deleteRecursively()
+        if (pendingClean && installClean) completedRestoreMarker.delete()
         photoStorageService.clearBitmapCache()
     }
 
