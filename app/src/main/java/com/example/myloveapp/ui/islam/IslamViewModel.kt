@@ -248,7 +248,11 @@ class IslamViewModel(
     
     fun loadPrayerTimes() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoadingPrayers = true, prayerError = null)
+            _uiState.value = _uiState.value.copy(
+                isLoadingPrayers = true,
+                prayerError = null,
+                prayerTimes = emptyList()
+            )
             try {
                 val location = notificationRepository.getPrayerLocation()
                 val prayers = prayerTimeService.getPrayerTimesForCity(
