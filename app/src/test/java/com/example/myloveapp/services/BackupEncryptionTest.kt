@@ -168,7 +168,7 @@ class BackupEncryptionTest {
             "..",
             ".",
             "photos/nested.jpg",
-            "folder\\\\outside.jpg",
+            "folder\\outside.jpg",
             "/absolute.jpg",
             " spaced.jpg"
         ).forEach { name ->
