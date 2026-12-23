@@ -19,6 +19,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
+
+internal fun Mood.withEdits(
+    moodType: MoodType,
+    notes: String,
+    sleepHours: Float?,
+    stressLevel: Int?
+): Mood = copy(
+    moodType = moodType,
+    notes = notes,
+    sleepHours = sleepHours,
+    stressLevel = stressLevel
+)
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MoodMonitorViewModel(
@@ -57,14 +70,12 @@ class MoodMonitorViewModel(
                     return@launch
                 }
 
-                val zone = ZoneId.systemDefault()
-                val today = LocalDate.now(zone)
-                val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
-                val tomorrowStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val today = LocalDate.now(ZoneId.systemDefault())
+                val todayStart = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                val tomorrowStart = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
                 val existingMood = repository.getMoodOnDate(todayStart, tomorrowStart)
                 val mood = if (existingMood != null) {
-                    existingMood.copy(
-                        cycleId = cycle.id,
+                    existingMood.withEdits(
                         moodType = moodType,
                         notes = notes,
                         sleepHours = sleepHours,
@@ -73,7 +84,7 @@ class MoodMonitorViewModel(
                 } else {
                     Mood(
                         cycleId = cycle.id,
-                        date = System.currentTimeMillis(),
+                        date = todayStart,
                         moodType = moodType,
                         notes = notes,
                         sleepHours = sleepHours,
@@ -102,9 +113,10 @@ class MoodMonitorViewModel(
                     )
                     return@launch
                 }
+                val today = LocalDate.now(ZoneId.systemDefault())
                 val symptom = Symptom(
                     cycleId = cycle.id,
-                    date = System.currentTimeMillis(),
+                    date = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
                     symptomType = symptomType,
                     intensity = intensity
                 )

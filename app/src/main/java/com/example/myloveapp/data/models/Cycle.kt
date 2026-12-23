@@ -7,6 +7,7 @@ import androidx.room.PrimaryKey
 /**
  * Canonical cycle record. Legacy fields are retained so records imported from
  * the former menstrual_db keep their original flow, symptom JSON, mood and notes.
+ * avgLength is historical metadata; 0 means no estimate was known at creation.
  */
 @Entity(
     tableName = "cycles",
@@ -17,7 +18,7 @@ data class Cycle(
     val id: Long = 0,
     val startDate: Long,
     val endDate: Long?,
-    val avgLength: Int = 28,
+    val avgLength: Int = 0,
     val flowLevel: Int = 0,
     val legacySymptomsJson: String? = null,
     val legacyMood: String? = null,
@@ -31,7 +32,8 @@ data class CycleDisplay(
     val cycle: Cycle,
     val currentDay: Int,
     val phase: CyclePhase?,
-    val nextPeriodPrediction: Long?
+    val nextPeriodPrediction: Long?,
+    val isEstimatedPeriodOverdue: Boolean = false
 )
 
 enum class CyclePhase {

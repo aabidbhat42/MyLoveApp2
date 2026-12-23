@@ -5,7 +5,7 @@ import androidx.room.withTransaction
 import com.example.myloveapp.data.database.CycleDatabase
 import com.example.myloveapp.data.models.Cycle
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZoneOffset
 
 /**
  * Copies records from the former menstrual_db into the canonical cycle database.
@@ -73,7 +73,7 @@ class LegacyMenstrualDataImporter(
     }
 
     private fun parseDate(value: String): Long? = try {
-        LocalDate.parse(value).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     } catch (_: Exception) {
         null
     }

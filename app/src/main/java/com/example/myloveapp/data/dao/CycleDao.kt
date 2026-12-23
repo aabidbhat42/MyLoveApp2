@@ -46,8 +46,14 @@ interface CycleDao {
     suspend fun countImportedLegacyCycles(): Int
     @Update
     suspend fun updateCycle(cycle: Cycle)
-    @Delete
-    suspend fun deleteCycle(cycle: Cycle)
+    /** Keep history intact when a period with linked mood or symptom entries is removed. */
+    @Query("""
+        DELETE FROM cycles
+        WHERE id = :cycleId
+          AND NOT EXISTS (SELECT 1 FROM moods WHERE cycleId = :cycleId)
+          AND NOT EXISTS (SELECT 1 FROM symptoms WHERE cycleId = :cycleId)
+    """)
+    suspend fun deleteCycle(cycleId: Long): Int
     @Query("DELETE FROM cycles")
     suspend fun deleteAllCycles()
 }

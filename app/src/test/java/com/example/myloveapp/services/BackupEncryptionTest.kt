@@ -1,6 +1,7 @@
 package com.example.myloveapp.services
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -49,6 +50,80 @@ class BackupEncryptionTest {
         val decryptedFinal = decryptor.doFinal()
         if (decryptedFinal != null) restored.write(decryptedFinal)
 
+        assertArrayEquals(original, restored.toByteArray())
+    }
+
+    @Test
+    fun backupHeaderCarriesLegacyAndCurrentFormatVersions() {
+        val salt = ByteArray(16) { it.toByte() }
+        val nonce = ByteArray(12) { (it + 16).toByte() }
+        fun headerVersion(version: Int): Int {
+            val header = BackupEncryption.createHeader(
+                salt,
+                nonce,
+                BackupEncryption.DEFAULT_ITERATIONS,
+                BackupEncryption.preferredKdfAlgorithm(),
+                version = version
+            )
+            return java.nio.ByteBuffer.wrap(header).getInt(BackupEncryption.MAGIC.size)
+        }
+
+        assertEquals(1, headerVersion(1))
+        assertEquals(2, headerVersion(2))
+        val defaultHeader = BackupEncryption.createHeader(
+            salt,
+            nonce,
+            BackupEncryption.DEFAULT_ITERATIONS,
+            BackupEncryption.preferredKdfAlgorithm()
+        )
+        assertEquals(
+            2,
+            java.nio.ByteBuffer.wrap(defaultHeader).getInt(BackupEncryption.MAGIC.size)
+        )
+    }
+
+    @Test
+    fun versionOneHeaderRemainsUsableForExistingEncryptedBackups() {
+        val passphrase = "correct-horse-battery-staple"
+        val salt = ByteArray(16) { it.toByte() }
+        val nonce = ByteArray(12) { (it + 16).toByte() }
+        val kdf = BackupEncryption.preferredKdfAlgorithm()
+        val header = BackupEncryption.createHeader(
+            salt,
+            nonce,
+            BackupEncryption.DEFAULT_ITERATIONS,
+            kdf,
+            version = 1
+        )
+        val original = "legacy backup bytes".toByteArray()
+        val encrypted = ByteArrayOutputStream()
+        CipherEncryptingOutputStream(
+            encrypted,
+            BackupEncryption.createCipher(
+                passphrase,
+                salt,
+                nonce,
+                BackupEncryption.DEFAULT_ITERATIONS,
+                kdf,
+                Cipher.ENCRYPT_MODE,
+                header
+            )
+        ).use { it.write(original) }
+
+        val decryptor = BackupEncryption.createCipher(
+            passphrase,
+            salt,
+            nonce,
+            BackupEncryption.DEFAULT_ITERATIONS,
+            kdf,
+            Cipher.DECRYPT_MODE,
+            header
+        )
+        val restored = ByteArrayOutputStream()
+        val decryptedUpdate = decryptor.update(encrypted.toByteArray())
+        if (decryptedUpdate != null) restored.write(decryptedUpdate)
+        val decryptedFinal = decryptor.doFinal()
+        if (decryptedFinal != null) restored.write(decryptedFinal)
         assertArrayEquals(original, restored.toByteArray())
     }
 

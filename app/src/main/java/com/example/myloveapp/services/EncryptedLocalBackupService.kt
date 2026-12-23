@@ -78,7 +78,7 @@ class EncryptedLocalBackupService(
 
     companion object {
         private const val TAG = "EncryptedLocalBackup"
-        private const val FORMAT_VERSION = 1
+        private const val FORMAT_VERSION = 2
         private const val MIN_PASSPHRASE_LENGTH = 12
         private const val MAX_KDF_ITERATIONS = 1_000_000
         private const val JSON_ENTRY = "backup.json"
@@ -266,12 +266,12 @@ class EncryptedLocalBackupService(
             )
 
             try {
-                decryptToTemporaryFile(uri, passphrase, temporaryZip)
+                val headerVersion = decryptToTemporaryFile(uri, passphrase, temporaryZip)
                 if (!stagingPhotos.mkdirs()) {
                     throw IllegalStateException("Could not create a private restore staging folder.")
                 }
 
-                val extracted = extractAndValidateArchive(temporaryZip, stagingPhotos)
+                val extracted = extractAndValidateArchive(temporaryZip, stagingPhotos, headerVersion)
                 val pendingRestore = persistPendingRestore(extracted)
                 applyPendingRestore(pendingRestore)
 
@@ -414,7 +414,7 @@ class EncryptedLocalBackupService(
         )
     }
 
-    private fun decryptToTemporaryFile(uri: Uri, passphrase: String, destination: File) {
+    private fun decryptToTemporaryFile(uri: Uri, passphrase: String, destination: File): Int {
         val source = appContext.contentResolver.openInputStream(uri)
             ?: throw IllegalArgumentException("The selected backup file could not be opened.")
 
@@ -427,7 +427,7 @@ class EncryptedLocalBackupService(
             }
 
             val version = input.readInt()
-            require(version == FORMAT_VERSION) {
+            require(version in 1..FORMAT_VERSION) {
                 "This backup version is not supported by this app version."
             }
             val iterations = input.readInt()
@@ -442,7 +442,13 @@ class EncryptedLocalBackupService(
             input.readFully(salt)
             val nonce = ByteArray(12)
             input.readFully(nonce)
-            val header = BackupEncryption.createHeader(salt, nonce, iterations, kdfAlgorithm)
+            val header = BackupEncryption.createHeader(
+                salt,
+                nonce,
+                iterations,
+                kdfAlgorithm,
+                version = version
+            )
             val cipher = BackupEncryption.createCipher(
                 passphrase = passphrase,
                 salt = salt,
@@ -489,10 +495,15 @@ class EncryptedLocalBackupService(
                 }
                 writePlaintextChunk(finalPlaintext)
             }
+            return version
         }
     }
 
-    private fun extractAndValidateArchive(zipFile: File, stagingPhotos: File): ExtractedArchive {
+    private fun extractAndValidateArchive(
+        zipFile: File,
+        stagingPhotos: File,
+        expectedFormatVersion: Int
+    ): ExtractedArchive {
         var jsonBytes: ByteArray? = null
         val extractedPhotoNames = linkedSetOf<String>()
         var totalPhotoBytes = 0L
@@ -549,15 +560,18 @@ class EncryptedLocalBackupService(
             BackupPayload::class.java
         ) ?: throw IllegalArgumentException("The backup metadata is invalid.")
 
-        validatePayload(payload, extractedPhotoNames)
+        validatePayload(payload, extractedPhotoNames, expectedFormatVersion)
         return ExtractedArchive(payload, stagingPhotos, extractedPhotoNames)
     }
 
     private fun validatePayload(
         payload: BackupPayload,
-        extractedPhotoNames: Set<String>
+        extractedPhotoNames: Set<String>,
+        expectedFormatVersion: Int
     ) {
-        require(payload.formatVersion == FORMAT_VERSION) {
+        require(payload.formatVersion in 1..FORMAT_VERSION &&
+            payload.formatVersion == expectedFormatVersion
+        ) {
             "This backup data version is not supported."
         }
 
@@ -685,7 +699,29 @@ class EncryptedLocalBackupService(
                 database.photoDao().deleteAllPhotos()
                 database.specialDateDao().deleteAll()
 
-                val data = archive.payload
+                val payload = archive.payload
+                val data = if (payload.formatVersion == 1) {
+                    val sourceZone = java.time.ZoneId.systemDefault()
+                    payload.copy(
+                        formatVersion = FORMAT_VERSION,
+                        cycles = payload.cycles.map { cycle ->
+                            cycle.copy(
+                                startDate = legacyLocalTimestampToUtcDateMillis(cycle.startDate, sourceZone),
+                                endDate = cycle.endDate?.let {
+                                    legacyLocalTimestampToUtcDateMillis(it, sourceZone)
+                                }
+                            )
+                        },
+                        moods = payload.moods.map { mood ->
+                            mood.copy(date = legacyLocalTimestampToUtcDateMillis(mood.date, sourceZone))
+                        },
+                        symptoms = payload.symptoms.map { symptom ->
+                            symptom.copy(date = legacyLocalTimestampToUtcDateMillis(symptom.date, sourceZone))
+                        }
+                    )
+                } else {
+                    payload
+                }
                 if (data.cycles.isNotEmpty()) database.cycleDao().insertAllCycles(data.cycles)
                 if (data.moods.isNotEmpty()) database.moodDao().insertAllMoods(data.moods)
                 if (data.symptoms.isNotEmpty()) database.symptomDao().insertAllSymptoms(data.symptoms)
@@ -871,15 +907,17 @@ internal object BackupEncryption {
         salt: ByteArray,
         nonce: ByteArray,
         iterations: Int,
-        kdfAlgorithm: Int
+        kdfAlgorithm: Int,
+        version: Int = 2
     ): ByteArray {
+        require(version in 1..2)
         require(salt.size == 16)
         require(nonce.size == 12)
         require(kdfAlgorithm in KDF_SHA1..KDF_SHA256)
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { header ->
             header.write(MAGIC)
-            header.writeInt(1)
+            header.writeInt(version)
             header.writeInt(iterations)
             header.writeInt(kdfAlgorithm)
             header.write(salt)

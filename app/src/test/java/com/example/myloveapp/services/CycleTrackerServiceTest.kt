@@ -4,7 +4,10 @@ import com.example.myloveapp.data.models.Cycle
 import com.example.myloveapp.data.models.CyclePhase
 import com.example.myloveapp.data.models.getCyclePhase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -15,66 +18,155 @@ class CycleTrackerServiceTest {
     private val service = CycleTrackerService()
 
     private fun date(value: String): Long =
-        LocalDate.parse(value).atStartOfDay(ZoneId.systemDefault())
-            .toInstant().toEpochMilli()
+        LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    private fun cycle(id: Long, start: String, end: String? = null) =
+        Cycle(id = id, startDate = date(start), endDate = end?.let(::date))
 
     @Test
-    fun cycleLengthUsesMedianObservedStartIntervals() {
-        // Mirrors the DAO's newest-first ordering; interval lengths are 28, 30 and 32.
+    fun irregularCyclesUseMedianForCurrentEstimateAndObservedLengthForEachPastCycle() {
+        // Intervals are 20, 40, 20 and 20 days; the history is deliberately irregular.
         val cycles = listOf(
-            Cycle(id = 4, startDate = date("2026-04-01"), endDate = null),
-            Cycle(id = 3, startDate = date("2026-02-28"), endDate = null),
-            Cycle(id = 2, startDate = date("2026-01-29"), endDate = null),
-            Cycle(id = 1, startDate = date("2026-01-01"), endDate = null)
+            cycle(5, "2026-04-11"),
+            cycle(4, "2026-03-22"),
+            cycle(3, "2026-03-02"),
+            cycle(2, "2026-01-21"),
+            cycle(1, "2026-01-01")
         )
-        assertEquals(30, service.estimateCycleLength(cycles))
+        assertEquals(20, service.estimateCycleLength(cycles))
+        assertEquals(20, service.cycleLengthForCycle(cycles.last(), cycles))
+        assertEquals(40, service.cycleLengthForCycle(cycles[3], cycles))
+        assertEquals(20, service.cycleLengthForCycle(cycles[2], cycles))
     }
 
     @Test
-    fun cycleLengthPrioritizesTheSixMostRecentValidIntervals() {
-        var start = LocalDate.parse("2025-01-01")
-        val cycles = mutableListOf(Cycle(id = 1, startDate = date(start.toString()), endDate = null))
-        listOf(60L, 60L, 30L, 30L, 30L, 30L, 30L, 30L).forEachIndexed { index, interval ->
-            start = start.plusDays(interval)
-            cycles += Cycle(
-                id = (index + 2).toLong(),
-                startDate = date(start.toString()),
-                endDate = null
-            )
-        }
-        assertEquals(30, service.estimateCycleLength(cycles))
+    fun baselineIsUsedUntilTwoValidObservedIntervalsExist() {
+        val oneInterval = listOf(cycle(2, "2026-01-31"), cycle(1, "2026-01-01"))
+        assertEquals(34, service.estimateCycleLength(oneInterval, userBaseline = 34))
+        assertNull(service.estimateCycleLength(oneInterval))
+        assertNull(service.estimateCycleLength(listOf(cycle(1, "2026-01-01"))))
     }
 
     @Test
-    fun userBaselineIsUsedUntilTwoObservedIntervalsExist() {
+    fun invalidIntervalsAreIgnoredAndDoNotBecomeHistoricalCycleLengths() {
         val cycles = listOf(
-            Cycle(id = 2, startDate = date("2026-01-29"), endDate = null),
-            Cycle(id = 1, startDate = date("2026-01-01"), endDate = null)
+            cycle(4, "2026-07-10"), // 91 days after the previous start is invalid
+            cycle(3, "2026-04-10"),
+            cycle(2, "2026-01-10"), // 90 days is valid
+            cycle(1, "2026-01-01")  // 9 days is invalid
         )
-        assertEquals(31, service.estimateCycleLength(cycles, userBaseline = 31))
-        assertEquals(28, service.estimateCycleLength(cycles))
-    }
-
-    @Test
-    fun invalidIntervalsDoNotCreateAnEstimateWithoutBaseline() {
-        val cycles = listOf(
-            Cycle(id = 2, startDate = date("2026-04-20"), endDate = null),
-            Cycle(id = 1, startDate = date("2026-01-01"), endDate = null)
-        )
+        assertEquals(90, service.cycleLengthForCycle(cycles[2], cycles))
+        assertNull(service.cycleLengthForCycle(cycles[1], cycles))
         assertNull(service.estimateCycleLength(cycles))
+        assertEquals(30, service.estimateCycleLength(cycles, userBaseline = 30))
     }
 
     @Test
-    fun datePickerCivilDateIsPreservedInWesternTimeZone() {
+    fun fewerThanTwoValidIntervalsUsesBaselineRatherThanOneObservedInterval() {
+        val cycles = listOf(cycle(2, "2026-01-29"), cycle(1, "2026-01-01"))
+        assertEquals(31, service.estimateCycleLength(cycles, userBaseline = 31))
+    }
+
+    @Test
+    fun datePickerAndStoredCalendarDatesRemainStableAcrossTimeZones() {
         val selectedDate = LocalDate.parse("2026-01-01")
         val datePickerMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val zone = ZoneId.of("America/Los_Angeles")
-        val storedMillis = datePickerMillisToLocalStartOfDay(datePickerMillis, zone)
-        assertEquals(selectedDate, Instant.ofEpochMilli(storedMillis).atZone(zone).toLocalDate())
+        val canonical = datePickerMillisToUtcDateMillis(datePickerMillis)
+        assertEquals(datePickerMillis, canonical)
+        listOf("America/Los_Angeles", "Asia/Tokyo", "Pacific/Auckland").forEach { zoneName ->
+            assertEquals(selectedDate, Instant.ofEpochMilli(canonical).atZone(ZoneId.of(zoneName)).toLocalDate())
+        }
     }
 
     @Test
-    fun midCycleWindowMovesWithUserCycleLengthAndIsLabelledAsAnEstimate() {
+    fun legacyLocalMidnightIsNormalizedToTheSameCivilDate() {
+        val localDate = LocalDate.parse("2026-01-01")
+        listOf("America/Los_Angeles", "Asia/Kolkata", "Pacific/Auckland").forEach { zoneName ->
+            val sourceZone = ZoneId.of(zoneName)
+            val oldTimestamp = localDate.atStartOfDay(sourceZone).toInstant().toEpochMilli()
+            assertEquals(
+                localDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                legacyLocalTimestampToUtcDateMillis(oldTimestamp, sourceZone)
+            )
+        }
+    }
+
+    @Test
+    fun dueTodayAndOverdueDaysDoNotShowLutealPhase() {
+        val current = cycle(1, "2026-03-01")
+        val dueToday = service.getCycleDisplay(
+            current,
+            cycleLength = 28,
+            bleedingDays = 5,
+            today = LocalDate.parse("2026-03-29")
+        )!!
+        assertNull(dueToday.phase)
+        assertFalse(dueToday.isEstimatedPeriodOverdue)
+
+        val overdue = service.getCycleDisplay(
+            current,
+            cycleLength = 28,
+            bleedingDays = 5,
+            today = LocalDate.parse("2026-03-30")
+        )!!
+        assertNull(overdue.phase)
+        assertTrue(overdue.isEstimatedPeriodOverdue)
+        assertEquals(date("2026-03-29"), overdue.nextPeriodPrediction)
+    }
+
+    @Test
+    fun setupUpdatesExistingCycleEndWithoutChangingItsId() {
+        val existing = cycle(42, "2026-01-01", "2026-01-04")
+        val changed = service.planInitialCycle(
+            existingCycles = listOf(existing),
+            startDate = existing.startDate,
+            endDate = date("2026-01-05"),
+            typicalCycleLength = 30
+        )
+        assertNotNull(changed.cycleToUpdate)
+        assertEquals(42L, changed.cycleToUpdate?.id)
+        assertEquals(date("2026-01-05"), changed.cycleToUpdate?.endDate)
+
+        val reopened = service.planInitialCycle(
+            existingCycles = listOf(existing),
+            startDate = existing.startDate,
+            endDate = null,
+            typicalCycleLength = 30
+        )
+        assertEquals(42L, reopened.cycleToUpdate?.id)
+        assertNull(reopened.cycleToUpdate?.endDate)
+    }
+
+    @Test
+    fun setupLeavesMatchingCycleAloneWhenInputsAlreadyMatch() {
+        val existing = cycle(42, "2026-01-01", "2026-01-04").copy(avgLength = 30)
+        val plan = service.planInitialCycle(
+            listOf(existing), existing.startDate, existing.endDate, typicalCycleLength = 30
+        )
+        assertNull(plan.error)
+        assertNull(plan.cycleToInsert)
+        assertNull(plan.cycleToUpdate)
+    }
+
+    @Test
+    fun setupRejectsAnEditedEndDateThatOverlapsAnotherCycle() {
+        val existing = cycle(42, "2026-01-01", "2026-01-04")
+        val next = cycle(43, "2026-01-05", "2026-01-08")
+        val plan = service.planInitialCycle(
+            listOf(existing, next), existing.startDate, date("2026-01-05"), typicalCycleLength = 30
+        )
+        assertNotNull(plan.error)
+        assertNull(plan.cycleToUpdate)
+    }
+
+    @Test
+    fun aCycleHasNoInventedLengthWhenNoBaselineOrObservedHistoryExists() {
+        assertEquals(0, Cycle(startDate = date("2026-01-01"), endDate = null).avgLength)
+        assertNull(service.estimateCycleLength(listOf(cycle(1, "2026-01-01"))))
+    }
+
+    @Test
+    fun midCycleWindowMovesWithLengthAndIsOnlyAnEstimate() {
         assertEquals(CyclePhase.FOLLICULAR, getCyclePhase(12, cycleLength = 28, bleedingDays = 5))
         assertEquals(CyclePhase.OVULATION, getCyclePhase(13, cycleLength = 28, bleedingDays = 5))
         assertEquals(CyclePhase.OVULATION, getCyclePhase(19, cycleLength = 28, bleedingDays = 5))

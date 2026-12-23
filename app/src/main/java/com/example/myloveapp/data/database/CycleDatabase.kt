@@ -6,6 +6,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import com.example.myloveapp.data.dao.CycleDao
 import com.example.myloveapp.data.dao.MoodDao
 import com.example.myloveapp.data.dao.SymptomDao
@@ -19,9 +22,15 @@ import com.example.myloveapp.data.models.SleepEntry
 import com.example.myloveapp.data.models.PhotoMemory
 import com.example.myloveapp.data.models.SpecialDate
 
+/** Converts v5 device-local calendar timestamps to stable UTC calendar-day stamps. */
+internal fun canonicalUtcDayForLegacyTimestamp(timestamp: Long, sourceZone: ZoneId): Long {
+    val localDate = Instant.ofEpochMilli(timestamp).atZone(sourceZone).toLocalDate()
+    return localDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+}
+
 @Database(
     entities = [Cycle::class, Mood::class, Symptom::class, SleepEntry::class, PhotoMemory::class, SpecialDate::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class CycleDatabase : RoomDatabase() {
@@ -48,13 +57,40 @@ abstract class CycleDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val sourceZone = ZoneId.systemDefault()
+
+                fun migrateDateColumn(table: String, column: String) {
+                    val records = mutableListOf<Pair<Long, Long>>()
+                    db.query("SELECT id, $column FROM $table WHERE $column IS NOT NULL").use { cursor ->
+                        while (cursor.moveToNext()) {
+                            records.add(Pair(cursor.getLong(0), cursor.getLong(1)))
+                        }
+                    }
+                    records.forEach { (id, timestamp) ->
+                        val utcMidnight = canonicalUtcDayForLegacyTimestamp(timestamp, sourceZone)
+                        db.execSQL(
+                            "UPDATE $table SET $column = ? WHERE id = ?",
+                            arrayOf(utcMidnight, id)
+                        )
+                    }
+                }
+
+                migrateDateColumn("cycles", "startDate")
+                migrateDateColumn("cycles", "endDate")
+                migrateDateColumn("moods", "date")
+                migrateDateColumn("symptoms", "date")
+            }
+        }
+
         fun getDatabase(context: Context): CycleDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     CycleDatabase::class.java,
                     DATABASE_NAME
-                ).addMigrations(MIGRATION_4_5).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6).build().also { INSTANCE = it }
             }
     }
 }

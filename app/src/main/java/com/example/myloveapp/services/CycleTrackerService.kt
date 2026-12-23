@@ -10,42 +10,72 @@ import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
-/** DatePickerState exposes dates at UTC midnight; preserve that civil date. */
-internal fun datePickerMillisToLocalStartOfDay(
-    selectedMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault()
-): Long {
-    val selectedDate = Instant.ofEpochMilli(selectedMillis)
-        .atZone(ZoneOffset.UTC)
-        .toLocalDate()
-    return selectedDate.atStartOfDay(zone).toInstant().toEpochMilli()
+/** Calendar dates are stored as UTC midnight so their day does not drift with travel. */
+internal fun datePickerMillisToUtcDateMillis(selectedMillis: Long): Long {
+    val date = Instant.ofEpochMilli(selectedMillis).atZone(ZoneOffset.UTC).toLocalDate()
+    return date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 }
 
-internal fun localDateToDatePickerMillis(
-    date: LocalDate,
-    zone: ZoneId = ZoneId.systemDefault()
-): Long = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+internal fun localDateToUtcDateMillis(date: LocalDate): Long =
+    date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
-/** Service for observed cycle days and clearly marked calendar estimates. */
+/** v5 stored cycle and symptom/mood dates as local timestamps; preserve their local day. */
+internal fun legacyLocalTimestampToUtcDateMillis(
+    timestamp: Long,
+    sourceZone: ZoneId = ZoneId.systemDefault()
+): Long {
+    val date = Instant.ofEpochMilli(timestamp).atZone(sourceZone).toLocalDate()
+    return localDateToUtcDateMillis(date)
+}
+
+data class InitialCyclePlan(
+    val cycleToInsert: Cycle? = null,
+    val cycleToUpdate: Cycle? = null,
+    val error: String? = null
+)
+
+/** Service for observed cycle days, record validation, and calendar estimates. */
 class CycleTrackerService {
-    fun getCurrentCycleDay(cycleStartDate: Long): Int? =
-        getCycleDayAtDate(cycleStartDate, System.currentTimeMillis())
+    fun getCurrentCycleDay(
+        cycleStartDate: Long,
+        today: LocalDate = LocalDate.now(ZoneId.systemDefault())
+    ): Int? = getCycleDayForDate(cycleStartDate, today)
 
-    fun getCycleDayAtDate(cycleStartDate: Long, date: Long): Int? {
-        val zone = ZoneId.systemDefault()
-        val cycleStart = Instant.ofEpochMilli(cycleStartDate).atZone(zone).toLocalDate()
-        val eventDate = Instant.ofEpochMilli(date).atZone(zone).toLocalDate()
+    /** Both values are stable UTC-midnight calendar dates. */
+    fun getCycleDayAtDate(cycleStartDate: Long, eventDate: Long): Int? =
+        getCycleDayForDate(cycleStartDate, utcDate(eventDate))
+
+    fun getCycleDayForDate(cycleStartDate: Long, eventDate: LocalDate): Int? {
+        val cycleStart = utcDate(cycleStartDate)
         return (ChronoUnit.DAYS.between(cycleStart, eventDate).toInt() + 1).takeIf { it > 0 }
     }
 
-    /** Uses a user's baseline until enough observed intervals are available. */
+    /**
+     * Historical cycles use the interval to their next observed period start.
+     * Only the latest cycle may use a personal baseline or recent-history estimate.
+     */
+    fun cycleLengthForCycle(
+        cycle: Cycle,
+        cycles: List<Cycle>,
+        userBaseline: Int? = null
+    ): Int? {
+        val cycleStart = utcDate(cycle.startDate)
+        val nextStart = cycles.asSequence()
+            .filter { it.id != cycle.id }
+            .map { utcDate(it.startDate) }
+            .filter { it.isAfter(cycleStart) }
+            .minOrNull()
+
+        if (nextStart != null) {
+            val observed = ChronoUnit.DAYS.between(cycleStart, nextStart).toInt()
+            return observed.takeIf { it in MIN_VALID_INTERVAL_DAYS..MAX_VALID_INTERVAL_DAYS }
+        }
+        return estimateCycleLength(cycles, userBaseline)
+    }
+
+    /** Uses the median of up to six recent observed intervals, with a baseline before that. */
     fun estimateCycleLength(cycles: List<Cycle>, userBaseline: Int? = null): Int? {
-        val zone = ZoneId.systemDefault()
-        val starts = cycles
-            .map { Instant.ofEpochMilli(it.startDate).atZone(zone).toLocalDate() }
-            .distinct()
-            .sorted()
-        // Recent intervals are more useful for the next estimate than a lifetime average.
+        val starts = cycles.map { utcDate(it.startDate) }.distinct().sorted()
         val intervals = starts.zipWithNext { previous, current ->
             ChronoUnit.DAYS.between(previous, current).toInt()
         }.filter { it in MIN_VALID_INTERVAL_DAYS..MAX_VALID_INTERVAL_DAYS }
@@ -57,44 +87,104 @@ class CycleTrackerService {
             return if (intervals.size % 2 == 1) intervals[middle]
             else ((intervals[middle - 1] + intervals[middle]) / 2.0).roundToInt()
         }
-        if (userBaseline != null && userBaseline in MIN_VALID_INTERVAL_DAYS..MAX_VALID_INTERVAL_DAYS) return userBaseline
-        return intervals.singleOrNull()
+        return userBaseline?.takeIf { it in MIN_VALID_INTERVAL_DAYS..MAX_VALID_INTERVAL_DAYS }
+    }
+
+    /**
+     * Reconciles first-use inputs with imported/existing history. A matching period
+     * keeps its primary key; a changed end date updates that row after overlap checks.
+     */
+    fun planInitialCycle(
+        existingCycles: List<Cycle>,
+        startDate: Long,
+        endDate: Long?,
+        typicalCycleLength: Int
+    ): InitialCyclePlan {
+        val start = utcDate(startDate)
+        val end = endDate?.let(::utcDate)
+        if (end != null && end.isBefore(start)) {
+            return InitialCyclePlan(error = "Period end date cannot be before its start date.")
+        }
+
+        val matching = existingCycles.firstOrNull { utcDate(it.startDate) == start }
+        val candidate = matching?.copy(
+            endDate = end?.let(::localDateToUtcDateMillis),
+            avgLength = typicalCycleLength
+        ) ?: Cycle(
+            startDate = localDateToUtcDateMillis(start),
+            endDate = end?.let(::localDateToUtcDateMillis),
+            avgLength = typicalCycleLength
+        )
+
+        val overlaps = existingCycles.any { other ->
+            if (matching?.id == other.id) return@any false
+            val otherStart = utcDate(other.startDate)
+            val otherEnd = other.endDate?.let(::utcDate) ?: LocalDate.MAX
+            val candidateEnd = end ?: LocalDate.MAX
+            !start.isAfter(otherEnd) && !otherStart.isAfter(candidateEnd)
+        }
+        if (overlaps) {
+            return InitialCyclePlan(error = "This period overlaps another record. Check History.")
+        }
+
+        if (matching == null) return InitialCyclePlan(cycleToInsert = candidate)
+        if (matching.startDate == candidate.startDate &&
+            matching.endDate?.let(::utcDate) == end &&
+            matching.avgLength == typicalCycleLength
+        ) {
+            return InitialCyclePlan()
+        }
+        return InitialCyclePlan(cycleToUpdate = candidate)
+    }
+
+    /** Returns an observed bleeding duration only when it falls in the supported range. */
+    fun getRecordedBleedingDays(cycle: Cycle): Int? {
+        val end = cycle.endDate ?: return null
+        val days = ChronoUnit.DAYS.between(utcDate(cycle.startDate), utcDate(end)).toInt() + 1
+        return days.takeIf { it in 1..15 }
     }
 
     fun predictNextPeriod(currentCycle: Cycle, cycleLength: Int?): Long? {
         if (cycleLength == null || cycleLength !in MIN_VALID_INTERVAL_DAYS..MAX_VALID_INTERVAL_DAYS) {
             return null
         }
-        val zone = ZoneId.systemDefault()
-        val start = Instant.ofEpochMilli(currentCycle.startDate).atZone(zone).toLocalDate()
-        return start.plusDays(cycleLength.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        return localDateToUtcDateMillis(utcDate(currentCycle.startDate).plusDays(cycleLength.toLong()))
     }
 
     fun getCycleDisplay(
         currentCycle: Cycle,
         cycleLength: Int?,
-        bleedingDays: Int?
+        bleedingDays: Int?,
+        today: LocalDate = LocalDate.now(ZoneId.systemDefault())
     ): CycleDisplay? {
-        val currentDay = getCurrentCycleDay(currentCycle.startDate) ?: return null
+        val currentDay = getCurrentCycleDay(currentCycle.startDate, today) ?: return null
+        val nextPeriod = predictNextPeriod(currentCycle, cycleLength)
+        val nextPeriodDate = nextPeriod?.let(::utcDate)
+        val overdue = nextPeriodDate?.isBefore(today) == true
+        val dueOrPast = nextPeriodDate?.let { !it.isAfter(today) } == true
         return CycleDisplay(
             cycle = currentCycle,
             currentDay = currentDay,
-            phase = getCyclePhase(currentDay, cycleLength, bleedingDays),
-            nextPeriodPrediction = predictNextPeriod(currentCycle, cycleLength)
+            phase = if (dueOrPast) null else getCyclePhase(currentDay, cycleLength, bleedingDays),
+            nextPeriodPrediction = nextPeriod,
+            isEstimatedPeriodOverdue = overdue
         )
     }
 
+    /** Date and cycle endpoints are stable UTC-midnight calendar dates. */
     fun isDateInCycle(date: Long, cycle: Cycle): Boolean {
-        val zone = ZoneId.systemDefault()
-        val checkDate = Instant.ofEpochMilli(date).atZone(zone).toLocalDate()
-        val startDate = Instant.ofEpochMilli(cycle.startDate).atZone(zone).toLocalDate()
+        val checkDate = utcDate(date)
+        val startDate = utcDate(cycle.startDate)
         if (checkDate.isBefore(startDate)) return false
-        val endDate = cycle.endDate?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val endDate = cycle.endDate?.let(::utcDate)
         return endDate == null || !checkDate.isAfter(endDate)
     }
 
     fun getCycleForDate(date: Long, cycles: List<Cycle>): Cycle? =
         cycles.firstOrNull { isDateInCycle(date, it) }
+
+    private fun utcDate(timestamp: Long): LocalDate =
+        Instant.ofEpochMilli(timestamp).atZone(ZoneOffset.UTC).toLocalDate()
 
     private companion object {
         const val MIN_VALID_INTERVAL_DAYS = 10

@@ -40,7 +40,7 @@ class CycleRepository(
     
     suspend fun updateCycle(cycle: Cycle) = cycleDao.updateCycle(cycle)
     
-    suspend fun deleteCycle(cycle: Cycle) = cycleDao.deleteCycle(cycle)
+    suspend fun deleteCycle(cycle: Cycle): Boolean = cycleDao.deleteCycle(cycle.id) > 0
     
     
     // Mood operations
@@ -79,9 +79,9 @@ class CycleRepository(
      * Delete all data (for privacy/backup)
      */
     suspend fun deleteAllData() {
-        cycleDao.deleteAllCycles()
         moodDao.deleteAllMoods()
         symptomDao.deleteAllSymptoms()
+        cycleDao.deleteAllCycles()
     }
 }
 

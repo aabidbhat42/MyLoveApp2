@@ -10,8 +10,8 @@ import com.example.myloveapp.repository.CycleRepository
 import com.example.myloveapp.services.CycleTrackerService
 import com.example.myloveapp.services.MessageGeneratorService
 import com.example.myloveapp.services.MoodPredictionService
-import com.example.myloveapp.services.datePickerMillisToLocalStartOfDay
-import com.example.myloveapp.services.localDateToDatePickerMillis
+import com.example.myloveapp.services.datePickerMillisToUtcDateMillis
+import com.example.myloveapp.services.localDateToUtcDateMillis
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
+import java.time.ZoneOffset
 
 class CycleTrackerViewModel(
     private val repository: CycleRepository,
@@ -79,14 +79,7 @@ class CycleTrackerViewModel(
         val profile = profileRepository.getProfile()
         val cycleLength = cycleTrackerService.estimateCycleLength(cycles, profile.typicalCycleLength)
         val currentCycle = cycles.maxByOrNull { it.startDate }
-        val actualBleedingDays = currentCycle?.let { cycle ->
-            cycle.endDate?.let { end ->
-                val zone = ZoneId.systemDefault()
-                val startDate = Instant.ofEpochMilli(cycle.startDate).atZone(zone).toLocalDate()
-                val endDate = Instant.ofEpochMilli(end).atZone(zone).toLocalDate()
-                (ChronoUnit.DAYS.between(startDate, endDate).toInt() + 1).takeIf { it in 1..15 }
-            }
-        }
+        val actualBleedingDays = currentCycle?.let(cycleTrackerService::getRecordedBleedingDays)
         val bleedingDays = profile.typicalBleedingDays ?: actualBleedingDays
 
         _uiState.value = _uiState.value.copy(
@@ -101,7 +94,7 @@ class CycleTrackerViewModel(
         _currentCycleDisplay.value = display
         val currentProfile = profileRepository.getProfile()
         _predictedMood.value = display?.let {
-            moodPredictionService.predictMood(
+            if (it.phase == null) null else moodPredictionService.predictMood(
                 cycleDay = it.currentDay,
                 cycleLength = cycleLength,
                 bleedingDays = currentProfile.typicalBleedingDays ?: bleedingDays
@@ -120,7 +113,7 @@ class CycleTrackerViewModel(
         }
     }
 
-    /** Seeds the tracker with the user's last period and usual cycle lengths. */
+    /** Seeds or reconciles the user's starting period with existing history. */
     fun setUpTracking(
         lastPeriodStartDateMillis: Long,
         lastPeriodEndDateMillis: Long?,
@@ -138,19 +131,18 @@ class CycleTrackerViewModel(
                     return@launch
                 }
 
-                val zone = ZoneId.systemDefault()
-                val today = LocalDate.now(zone)
-                val startDateMillis = datePickerMillisToLocalStartOfDay(lastPeriodStartDateMillis, zone)
-                val startDate = Instant.ofEpochMilli(startDateMillis).atZone(zone).toLocalDate()
+                val today = LocalDate.now(ZoneId.systemDefault())
+                val startDateMillis = datePickerMillisToUtcDateMillis(lastPeriodStartDateMillis)
+                val startDate = Instant.ofEpochMilli(startDateMillis).atZone(ZoneOffset.UTC).toLocalDate()
                 if (startDate.isAfter(today)) {
                     _uiState.value = _uiState.value.copy(error = "Last period start date cannot be in the future.")
                     return@launch
                 }
 
-                val endDateMillis = lastPeriodEndDateMillis?.let {
-                    datePickerMillisToLocalStartOfDay(it, zone)
+                val endDateMillis = lastPeriodEndDateMillis?.let(::datePickerMillisToUtcDateMillis)
+                val endDate = endDateMillis?.let {
+                    Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
                 }
-                val endDate = endDateMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
                 if (endDate != null && (endDate.isBefore(startDate) || endDate.isAfter(today))) {
                     _uiState.value = _uiState.value.copy(
                         error = "Choose a period end date between its start date and today."
@@ -158,42 +150,35 @@ class CycleTrackerViewModel(
                     return@launch
                 }
 
-                val existingCycles = repository.getAllCyclesList()
-                val existingForStart = existingCycles.firstOrNull { cycle ->
-                    Instant.ofEpochMilli(cycle.startDate).atZone(zone).toLocalDate() == startDate
+                val plan = cycleTrackerService.planInitialCycle(
+                    existingCycles = repository.getAllCyclesList(),
+                    startDate = startDateMillis,
+                    endDate = endDateMillis,
+                    typicalCycleLength = typicalCycleLength
+                )
+                if (plan.error != null) {
+                    _uiState.value = _uiState.value.copy(error = plan.error)
+                    return@launch
                 }
-                if (existingForStart == null) {
-                    val initialCycle = Cycle(
-                        startDate = startDateMillis,
-                        endDate = endDateMillis,
-                        avgLength = typicalCycleLength
-                    )
-                    if (repository.insertCycleIfNoOverlap(initialCycle) == -1L) {
+                plan.cycleToInsert?.let { cycle ->
+                    if (repository.insertCycleIfNoOverlap(cycle) == -1L) {
                         _uiState.value = _uiState.value.copy(
                             error = "This period overlaps an existing record. Check History."
                         )
                         return@launch
                     }
-                } else if (existingForStart.endDate == null && endDateMillis != null) {
-                    val overlappingCycle = repository.findOverlappingCycle(
-                        startDate = existingForStart.startDate,
-                        endDate = endDateMillis,
-                        excludeCycleId = existingForStart.id
-                    )
-                    if (overlappingCycle != null) {
-                        _uiState.value = _uiState.value.copy(
-                            error = "This period end date overlaps another record. Check History."
-                        )
-                        return@launch
-                    }
-                    repository.updateCycle(existingForStart.copy(endDate = endDateMillis))
                 }
+                plan.cycleToUpdate?.let { cycle -> repository.updateCycle(cycle) }
+
                 profileRepository.saveBaseline(typicalCycleLength, typicalBleedingDays)
                 val updatedCycles = repository.getAllCyclesList()
                 updateFromCycles(updatedCycles)
                 trainModel(updatedCycles, repository.getAllMoodsForTraining())
                 _uiState.value = _uiState.value.copy(
-                    avgCycleLength = typicalCycleLength,
+                    avgCycleLength = cycleTrackerService.estimateCycleLength(
+                        updatedCycles,
+                        typicalCycleLength
+                    ),
                     typicalBleedingDays = typicalBleedingDays,
                     initialSetupComplete = true,
                     successMessage = "Cycle tracking is set up with your starting data."
@@ -209,11 +194,11 @@ class CycleTrackerViewModel(
     fun logPeriodStart(startDateMillis: Long? = null) {
         viewModelScope.launch {
             try {
-                val zone = ZoneId.systemDefault()
-                val today = LocalDate.now(zone)
-                val selectedMillis = startDateMillis ?: localDateToDatePickerMillis(today, zone)
-                val normalizedStartDate = datePickerMillisToLocalStartOfDay(selectedMillis, zone)
-                val selectedStartDate = Instant.ofEpochMilli(normalizedStartDate).atZone(zone).toLocalDate()
+                val today = LocalDate.now(ZoneId.systemDefault())
+                val selectedMillis = startDateMillis ?: localDateToUtcDateMillis(today)
+                val normalizedStartDate = datePickerMillisToUtcDateMillis(selectedMillis)
+                val selectedStartDate = Instant.ofEpochMilli(normalizedStartDate)
+                    .atZone(ZoneOffset.UTC).toLocalDate()
                 if (selectedStartDate.isAfter(today)) {
                     _uiState.value = _uiState.value.copy(error = "Period start date cannot be in the future.")
                     return@launch
@@ -222,7 +207,7 @@ class CycleTrackerViewModel(
                 val newCycle = Cycle(
                     startDate = normalizedStartDate,
                     endDate = null,
-                    avgLength = _uiState.value.avgCycleLength ?: 28
+                    avgLength = _uiState.value.avgCycleLength ?: 0
                 )
                 if (repository.insertCycleIfNoOverlap(newCycle) == -1L) {
                     val overlappingCycle = repository.findOverlappingCycle(normalizedStartDate, null)
@@ -250,12 +235,13 @@ class CycleTrackerViewModel(
                     _uiState.value = _uiState.value.copy(error = "There is no unended period record to finish.")
                     return@launch
                 }
-                val zone = ZoneId.systemDefault()
-                val today = LocalDate.now(zone)
-                val selectedMillis = endDateMillis ?: localDateToDatePickerMillis(today, zone)
-                val normalizedEndDate = datePickerMillisToLocalStartOfDay(selectedMillis, zone)
-                val selectedEndDate = Instant.ofEpochMilli(normalizedEndDate).atZone(zone).toLocalDate()
-                val selectedStartDate = Instant.ofEpochMilli(currentCycle.startDate).atZone(zone).toLocalDate()
+                val today = LocalDate.now(ZoneId.systemDefault())
+                val selectedMillis = endDateMillis ?: localDateToUtcDateMillis(today)
+                val normalizedEndDate = datePickerMillisToUtcDateMillis(selectedMillis)
+                val selectedEndDate = Instant.ofEpochMilli(normalizedEndDate)
+                    .atZone(ZoneOffset.UTC).toLocalDate()
+                val selectedStartDate = Instant.ofEpochMilli(currentCycle.startDate)
+                    .atZone(ZoneOffset.UTC).toLocalDate()
 
                 if (selectedEndDate.isAfter(today)) {
                     _uiState.value = _uiState.value.copy(error = "Period end date cannot be in the future.")
@@ -313,28 +299,25 @@ class CycleTrackerViewModel(
     private fun trainModel(cycles: List<Cycle>, allMoods: List<com.example.myloveapp.data.models.Mood>) {
         viewModelScope.launch {
             try {
-                val moodsWithCycleDays = allMoods.mapNotNull { mood ->
-                    val cycle = cycles.firstOrNull { it.id == mood.cycleId } ?: return@mapNotNull null
-                    val day = cycleTrackerService.getCycleDayAtDate(cycle.startDate, mood.date)
-                        ?: return@mapNotNull null
-                    mood to day
-                }
                 val profile = profileRepository.getProfile()
-                val cycleLength = _uiState.value.avgCycleLength
-                val bleedingDays = profile.typicalBleedingDays ?: _uiState.value.typicalBleedingDays
-                val moods = moodsWithCycleDays.map { it.first }
-                val days = moodsWithCycleDays.map { it.second }
-
-                moodPredictionService.trainModel(moods, days, cycleLength, bleedingDays)
+                val observations = com.example.myloveapp.services.buildMoodCycleObservations(
+                    cycles = cycles,
+                    moods = allMoods,
+                    cycleTrackerService = cycleTrackerService,
+                    typicalCycleLength = profile.typicalCycleLength,
+                    typicalBleedingDays = profile.typicalBleedingDays
+                        ?: _uiState.value.typicalBleedingDays
+                )
+                moodPredictionService.trainModel(observations)
                 _uiState.value = _uiState.value.copy(
-                    mlConfidence = moodPredictionService.getConfidenceLevel(moods.size)
+                    mlConfidence = moodPredictionService.getConfidenceLevel(observations.size)
                 )
                 val display = _currentCycleDisplay.value
-                _predictedMood.value = if (display != null && moods.size >= 5) {
+                _predictedMood.value = if (display?.phase != null && observations.size >= 5) {
                     moodPredictionService.predictMood(
                         cycleDay = display.currentDay,
-                        cycleLength = cycleLength,
-                        bleedingDays = bleedingDays
+                        cycleLength = _uiState.value.avgCycleLength,
+                        bleedingDays = profile.typicalBleedingDays ?: _uiState.value.typicalBleedingDays
                     )
                 } else null
             } catch (e: Exception) {

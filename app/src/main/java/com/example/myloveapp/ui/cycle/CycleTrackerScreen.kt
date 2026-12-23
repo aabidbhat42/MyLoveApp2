@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,7 +173,7 @@ fun DashboardTab(
     var showEndDatePicker by remember { mutableStateOf(false) }
     var showSetupDialog by remember { mutableStateOf(false) }
     val todayPickerMillis = remember {
-        com.example.myloveapp.services.localDateToDatePickerMillis(
+        com.example.myloveapp.services.localDateToUtcDateMillis(
             LocalDate.now(ZoneId.systemDefault())
         )
     }
@@ -289,17 +290,21 @@ fun DashboardTab(
                             Text("Estimated phase: ${phase.getDisplayName()}", fontSize = 14.sp)
                             Text(phase.getDescription(), fontSize = 12.sp, color = Color.Gray)
                         } ?: Text(
-                            "Phase estimate needs your usual period and cycle lengths.",
+                            when {
+                                cycleDisplay.isEstimatedPeriodOverdue ->
+                                    "Your estimated period date has passed. Cycle timing can vary; log a new start when your period begins."
+                                cycleDisplay.nextPeriodPrediction != null ->
+                                    "Your next-period estimate is today. Calendar estimates can vary."
+                                else ->
+                                    "Phase estimate needs your usual period and cycle lengths."
+                            },
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         cycleDisplay.nextPeriodPrediction?.let { nextPeriod ->
-                            val expectedStart = Instant.ofEpochMilli(nextPeriod)
-                                .atZone(ZoneId.systemDefault()).toLocalDate()
-                            val estimateIsPast = expectedStart.isBefore(LocalDate.now(ZoneId.systemDefault()))
                             Text(
-                                if (estimateIsPast) {
+                                if (cycleDisplay.isEstimatedPeriodOverdue) {
                                     "Expected start date has passed: ${formatDate(nextPeriod)}"
                                 } else {
                                     "Estimated next period: ${formatDate(nextPeriod)}"
@@ -474,6 +479,7 @@ private fun CycleSetupDialog(
         },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("cycle-setup-save"),
                 enabled = canSave,
                 onClick = {
                     val start = startPickerState.selectedDateMillis ?: return@TextButton
@@ -630,7 +636,7 @@ fun LogTab(
                     }
                 },
                 enabled = hasCycle && selectedMood != null && !invalidSleepHours && !invalidStressLevel,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("log-mood-submit")
             ) {
                 Text("Log Mood")
             }
@@ -689,7 +695,7 @@ fun LogTab(
                     }
                 },
                 enabled = hasCycle && selectedSymptom != null,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("log-symptom-submit")
             ) {
                 Text("Log Symptom")
             }
@@ -886,8 +892,7 @@ private fun formatPickerDate(timestamp: Long): String {
 }
 
 private fun formatDate(timestamp: Long): String {
-    val date = java.util.Date(timestamp)
-    val format = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault())
-    return format.format(date)
+    val date = Instant.ofEpochMilli(timestamp).atZone(ZoneOffset.UTC).toLocalDate()
+    return date.format(DateTimeFormatter.ofPattern("MMM dd, yyyy", java.util.Locale.getDefault()))
 }
 
