@@ -202,9 +202,14 @@ class PrayerTimeService {
                 Log.e(TAG, "City prayer-time request failed: HTTP ${response.code}")
                 return@withContext emptyList()
             }
-            val timings = gson.fromJson(body, PrayerTimesResponse::class.java).data?.timings
-                ?: return@withContext emptyList()
-            val dateFormat = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.US)
+            val parsedResponse = gson.fromJson(body, PrayerTimesResponse::class.java)
+            val timings = parsedResponse.data?.timings ?: return@withContext emptyList()
+            val rawMeta = (gson.fromJson(body, Map::class.java) as? Map<*, *>)?.get("data") as? Map<*, *>
+            val meta = rawMeta?.get("meta") as? Map<*, *>
+            val timezoneName = meta?.get("timezone") as? String
+            val dateFormat = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.US).apply {
+                if (!timezoneName.isNullOrBlank()) timeZone = TimeZone.getTimeZone(timezoneName)
+            }
             val entries = listOf(
                 FAJR to timings.Fajr,
                 DHUHR to timings.Dhuhr,
