@@ -63,8 +63,8 @@ class PrayerTimeService {
     
     /**
      * Fetch prayer times for a given location
-     * @param latitude Latitude (optional, defaults to 0.0)
-     * @param longitude Longitude (optional, defaults to 0.0)
+     * @param latitude Latitude of the user's selected location.
+     * @param longitude Longitude of the user's selected location.
      * @param date Date in format DD-MM-YYYY (optional, defaults to today)
      * @return List of PrayerTime objects
      */
@@ -76,13 +76,15 @@ class PrayerTimeService {
         try {
             val today = date ?: SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
             
-            // Build URL with location or use default calculation method
-            val url = if (latitude != 0.0 && longitude != 0.0) {
-                "$BASE_URL/$today?latitude=$latitude&longitude=$longitude&method=2"
-            } else {
-                // Use default location (can be customized)
-                "$BASE_URL/$today?latitude=24.7136&longitude=46.6753&method=2" // Default: Riyadh
+            // Never silently substitute another city: prayer times depend on location.
+            if (!latitude.isFinite() || !longitude.isFinite() ||
+                latitude !in -90.0..90.0 || longitude !in -180.0..180.0 ||
+                (latitude == 0.0 && longitude == 0.0)
+            ) {
+                Log.w(TAG, "Valid coordinates are required to calculate prayer times")
+                return@withContext emptyList()
             }
+            val url = "$BASE_URL/$today?latitude=$latitude&longitude=$longitude&method=2"
             
             val request = Request.Builder()
                 .url(url)
