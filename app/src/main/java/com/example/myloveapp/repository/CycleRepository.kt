@@ -42,7 +42,6 @@ class CycleRepository(
     
     suspend fun deleteCycle(cycle: Cycle) = cycleDao.deleteCycle(cycle)
     
-    suspend fun getAverageCycleLength(): Double? = cycleDao.getAverageCycleLength()
     
     // Mood operations
     fun getMoodsForCycle(cycleId: Long): Flow<List<Mood>> = moodDao.getMoodsForCycle(cycleId)
