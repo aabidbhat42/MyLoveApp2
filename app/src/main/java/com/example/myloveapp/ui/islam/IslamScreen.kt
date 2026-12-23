@@ -161,6 +161,7 @@ fun IslamScreen(
             isLoading = uiState.isLoadingPrayers,
             city = uiState.prayerCity,
             country = uiState.prayerCountry,
+            error = uiState.prayerError,
             onLocationSave = { city, country -> viewModel.setLocation(city, country) },
             onRefresh = { viewModel.loadPrayerTimes() }
         )
@@ -470,6 +471,7 @@ fun PrayerTimesSection(
     isLoading: Boolean,
     city: String,
     country: String,
+    error: String?,
     onLocationSave: (String, String) -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -566,9 +568,11 @@ fun PrayerTimesSection(
                 prayerTimes.forEach { prayer -> PrayerTimeRow(prayer = prayer) }
             } else {
                 Text(
-                    text = "Prayer times are unavailable. Check the city and country, then refresh.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = error ?: "Prayer times are unavailable. Check the city and country, then refresh.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
                 )
+                TextButton(onClick = onRefresh) { Text("Try again") }
             }
         }
     }
