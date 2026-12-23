@@ -63,7 +63,6 @@ import com.example.myloveapp.ui.specialdates.SpecialDateViewModel
 import com.example.myloveapp.ui.specialdates.SpecialDateCelebrationScreen
 import com.example.myloveapp.ui.navigation.BottomNavigationBar
 import com.example.myloveapp.ui.home.HomeScreen
-import com.example.myloveapp.ui.menstrual.MenstrualCycleScreen
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -370,7 +369,9 @@ fun AppContent() {
                             )
                         }
                         "menstrual" -> {
-                            MenstrualCycleScreen(
+                            CycleTrackerScreen(
+                                cycleViewModel = cycleTrackerViewModel,
+                                moodViewModel = moodMonitorViewModel,
                                 onBack = { currentScreen = "home" },
                                 modifier = Modifier.padding(innerPadding)
                             )
