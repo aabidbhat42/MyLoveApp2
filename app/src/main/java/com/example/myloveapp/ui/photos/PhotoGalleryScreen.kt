@@ -36,7 +36,20 @@ fun PhotoGalleryScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.error, uiState.successMessage) {
+        val message = uiState.error ?: uiState.successMessage
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message)
+            if (uiState.error != null) {
+                viewModel.clearError()
+            } else {
+                viewModel.clearSuccessMessage()
+            }
+        }
+    }
+
     var showAddPhotoDialog by remember { mutableStateOf(false) }
     var selectedPhoto by remember { mutableStateOf<com.example.myloveapp.data.models.PhotoMemory?>(null) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -52,6 +65,7 @@ fun PhotoGalleryScreen(
     }
     
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Our Memories 💕") },
@@ -147,20 +161,6 @@ fun PhotoGalleryScreen(
             )
         }
         
-        // Error/Success messages
-        uiState.error?.let { error ->
-            LaunchedEffect(error) {
-                // Show snackbar or toast
-                viewModel.clearError()
-            }
-        }
-        
-        uiState.successMessage?.let { message ->
-            LaunchedEffect(message) {
-                // Show snackbar or toast
-                viewModel.clearSuccessMessage()
-            }
-        }
     }
 }
 
