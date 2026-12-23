@@ -302,14 +302,7 @@ class QuranDataLoaderService(private val context: Context) {
                     }
                     val arabicText = arabicAyahMap?.get("text") as? String ?: ""
                     
-                    // If no Arabic from separate API call, try to get from English response
-                    // (some endpoints may include Arabic)
-                    if (arabicText.isEmpty()) {
-                        arabicText = englishAyahMap["textArabic"] as? String
-                            ?: englishAyahMap["arabic"] as? String
-                            ?: ""
-                    }
-                    if (arabicText.isBlank() || englishTranslation.isNullOrBlank()) {
+if (arabicText.isBlank() || englishTranslation.isNullOrBlank()) {
                         Log.e(TAG, "Missing Arabic text or translation in Surah " + number + ", ayah " + ayahNumberInSurah)
                         return null
                     }
