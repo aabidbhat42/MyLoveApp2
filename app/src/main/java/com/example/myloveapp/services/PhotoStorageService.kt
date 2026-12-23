@@ -170,6 +170,11 @@ class PhotoStorageService(private val context: Context) {
         return File(photosDir, fileName)
     }
 
+    /** Clears cached decoded images after a restore replaces the photo directory. */
+    fun clearBitmapCache() {
+        bitmapCache.evictAll()
+    }
+
     private fun removeCachedBitmaps(fileName: String) {
         val prefix = "$fileName:"
         bitmapCache.snapshot().keys

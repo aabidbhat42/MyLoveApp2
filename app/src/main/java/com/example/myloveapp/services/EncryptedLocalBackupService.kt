@@ -11,7 +11,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -24,12 +23,12 @@ import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.UUID
-import java.util.zip.CipherInputStream
-import java.util.zip.CipherOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.crypto.Cipher
+import javax.crypto.CipherInputStream
+import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
@@ -342,11 +341,29 @@ class EncryptedLocalBackupService(
             "The backup contains invalid or duplicate cycle IDs."
         }
         val cycleIdSet = cycleIds.toSet()
-        require(payload.moods.all { it.id > 0L && it.cycleId in cycleIdSet }) {
-            "The backup contains mood records with missing cycle references."
+        require(
+            payload.moods.all { it.id > 0L && it.cycleId in cycleIdSet } &&
+                payload.moods.map { it.id }.distinct().size == payload.moods.size
+        ) {
+            "The backup contains invalid mood records or missing cycle references."
         }
-        require(payload.symptoms.all { it.id > 0L && it.cycleId in cycleIdSet }) {
-            "The backup contains symptom records with missing cycle references."
+        require(
+            payload.symptoms.all { it.id > 0L && it.cycleId in cycleIdSet } &&
+                payload.symptoms.map { it.id }.distinct().size == payload.symptoms.size
+        ) {
+            "The backup contains invalid symptom records or missing cycle references."
+        }
+        require(
+            payload.sleepEntries.all { it.id > 0L } &&
+                payload.sleepEntries.map { it.id }.distinct().size == payload.sleepEntries.size
+        ) {
+            "The backup contains invalid sleep records."
+        }
+        require(
+            payload.photos.all { it.id > 0L } &&
+                payload.photos.map { it.id }.distinct().size == payload.photos.size
+        ) {
+            "The backup contains invalid photo records."
         }
 
         // Accessing enum names also detects missing/unknown enum values produced
