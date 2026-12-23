@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myloveapp.ui.theme.IslamicBlue
 import com.example.myloveapp.ui.theme.IslamicGold
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -86,12 +89,28 @@ private val tasbihOptions = listOf(
     TasbihOption("SubhanAllahi wa bihamdihi", "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ")
 )
 
+private fun todayDateKey(): String =
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+private fun dailyDuaIndex(dateKey: String): Int {
+    val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(dateKey) ?: return 0
+    val calendar = Calendar.getInstance().apply { time = date }
+    val dayNumber = calendar.get(Calendar.YEAR).toLong() * 366L + calendar.get(Calendar.DAY_OF_YEAR)
+    return Math.floorMod(dayNumber, dailyDuas.size.toLong()).toInt()
+}
+
 @Composable
 fun DailyDuaTasbihSection() {
     val context = LocalContext.current
-    var selectedDua by remember { mutableIntStateOf(0) }
+    var activeDate by remember { mutableStateOf(todayDateKey()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            activeDate = todayDateKey()
+        }
+    }
+    var selectedDua by remember(activeDate) { mutableIntStateOf(dailyDuaIndex(activeDate)) }
     var selectedTasbih by remember { mutableIntStateOf(0) }
-    var activeDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     val preferences = remember { context.getSharedPreferences("daily_dhikr", Context.MODE_PRIVATE) }
     val counterKey = "count_${activeDate}_${tasbihOptions[selectedTasbih].label}"
     var count by remember(counterKey) { mutableIntStateOf(preferences.getInt(counterKey, 0)) }
@@ -142,7 +161,7 @@ fun DailyDuaTasbihSection() {
                 tasbihOptions.forEachIndexed { index, option ->
                     OutlinedButton(
                         onClick = {
-                            activeDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            activeDate = todayDateKey()
                             selectedTasbih = index
                             val key = "count_${activeDate}_${option.label}"
                             count = preferences.getInt(key, 0)
@@ -158,7 +177,7 @@ fun DailyDuaTasbihSection() {
                 Text("Daily count · resets by date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(
                     onClick = {
-                        activeDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        activeDate = todayDateKey()
                         val key = "count_${activeDate}_${option.label}"
                         count = preferences.getInt(key, 0) + 1
                         preferences.edit().putInt(key, count).apply()
@@ -167,7 +186,7 @@ fun DailyDuaTasbihSection() {
                 ) { Text("Count +1", fontSize = 17.sp) }
                 OutlinedButton(
                     onClick = {
-                        activeDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        activeDate = todayDateKey()
                         val key = "count_${activeDate}_${option.label}"
                         count = 0
                         preferences.edit().putInt(key, 0).apply()

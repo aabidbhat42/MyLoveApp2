@@ -411,8 +411,8 @@ fun DailyVerseSection(
                                 } else {
                                     try {
                                         // Use audio URL from API if available, otherwise use fallback
-                                        val audioUrl = verse.audioUrl 
-                                            ?: quranService.getAudioUrl(verse.surahNumber, verse.ayahNumber)
+                                        val audioUrl = verse.audioUrl?.takeIf { it.isNotBlank() }
+                                            ?: requireNotNull(quranService.getAudioUrl(verse.surahNumber, verse.ayahNumber))
                                         
                                         mediaPlayer = MediaPlayer().apply {
                                             setDataSource(audioUrl)
@@ -721,10 +721,9 @@ fun BedtimeVerseSection(
                                 isPlaying = false
                             } else {
                                 try {
-                                    val audioUrl = quranService.getAudioUrl(
-                                        bedtimeVerse!!.surahNumber,
-                                        bedtimeVerse!!.ayahNumber
-                                    )
+                                    val verse = bedtimeVerse!!
+                                    val audioUrl = verse.audioUrl?.takeIf { it.isNotBlank() }
+                                        ?: requireNotNull(quranService.getAudioUrl(verse.surahNumber, verse.ayahNumber))
                                     mediaPlayer = MediaPlayer().apply {
                                         setDataSource(audioUrl)
                                         prepareAsync()
