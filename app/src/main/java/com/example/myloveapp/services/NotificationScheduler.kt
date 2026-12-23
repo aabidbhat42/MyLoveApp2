@@ -133,7 +133,8 @@ class NotificationScheduler(private val context: Context) {
         city: String,
         country: String,
         method: Int = 1,
-        school: Int = 1
+        school: Int = 1,
+        scheduleRefresh: Boolean = true
     ) {
         val dateFormat = java.text.SimpleDateFormat("dd-MM-yyyy", java.util.Locale.US)
         val today = java.util.Calendar.getInstance()
@@ -198,25 +199,27 @@ class NotificationScheduler(private val context: Context) {
             set(java.util.Calendar.SECOND, 0)
             set(java.util.Calendar.MILLISECOND, 0)
         }
-        val refreshData = Data.Builder()
-            .putString("city", city)
-            .putString("country", country)
-            .putInt("method", method)
-            .putInt("school", school)
-            .build()
-        val refreshRequest = OneTimeWorkRequestBuilder<PrayerScheduleRefreshWorker>()
-            .setInitialDelay(
-                (nextRefresh.timeInMillis - System.currentTimeMillis()).coerceAtLeast(0),
-                TimeUnit.MILLISECONDS
+        if (scheduleRefresh) {
+            val refreshData = Data.Builder()
+                .putString("city", city)
+                .putString("country", country)
+                .putInt("method", method)
+                .putInt("school", school)
+                .build()
+            val refreshRequest = OneTimeWorkRequestBuilder<PrayerScheduleRefreshWorker>()
+                .setInitialDelay(
+                    (nextRefresh.timeInMillis - System.currentTimeMillis()).coerceAtLeast(0),
+                    TimeUnit.MILLISECONDS
+                )
+                .setInputData(refreshData)
+                .addTag("prayer_schedule_refresh")
+                .build()
+            workManager.enqueueUniqueWork(
+                "prayer_schedule_refresh",
+                ExistingWorkPolicy.REPLACE,
+                refreshRequest
             )
-            .setInputData(refreshData)
-            .addTag("prayer_schedule_refresh")
-            .build()
-        workManager.enqueueUniqueWork(
-            "prayer_schedule_refresh",
-            ExistingWorkPolicy.REPLACE,
-            refreshRequest
-        )
+        }
         Log.d(TAG, "Scheduled $scheduledCount upcoming prayer notifications for $city, $country")
     }
 
