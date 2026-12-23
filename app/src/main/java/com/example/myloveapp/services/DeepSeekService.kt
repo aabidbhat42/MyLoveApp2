@@ -1,7 +1,6 @@
 package com.example.myloveapp.services
 
 import android.util.Log
-import com.example.myloveapp.BuildConfig
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * DeepSeek API Service
  * 
  * Sends POST requests to the DeepSeek API endpoint for chat completions.
- * Uses DEEPSEEK_API_KEY from BuildConfig (loaded from local.properties).
+ * Uses the API key supplied by the app's private settings storage.
  * 
  * API Endpoint: https://api.deepseek.com/v1/chat/completions
  */
@@ -31,9 +30,6 @@ class DeepSeekService() {
     
     private val gson = Gson()
     private val okHttpClient = OkHttpClient.Builder()
-        .addInterceptor(HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
-        })
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -115,12 +111,11 @@ class DeepSeekService() {
     ): ApiResponse {
         return withContext(Dispatchers.IO) {
             try {
-                // Get API key: priority: user-provided > BuildConfig (default)
+                // The key is supplied by private app settings; never embed a shared key in the APK.
                 val apiKey = apiKeyProvider?.invoke()?.takeIf { it.isNotBlank() }
-                    ?: BuildConfig.DEEPSEEK_API_KEY.takeIf { it.isNotBlank() }
-                
+
                 if (apiKey.isNullOrBlank()) {
-                    throw Exception("DEEPSEEK_API_KEY not configured. Please set it in settings or local.properties file.")
+                    throw Exception("API key not configured. Please add your key in settings.")
                 }
                 
                 // Prepare request body
