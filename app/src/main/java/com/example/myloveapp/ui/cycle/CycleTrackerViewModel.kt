@@ -138,15 +138,32 @@ class CycleTrackerViewModel(
     /**
      * End current period
      */
-    fun logPeriodEnd() {
+    fun logPeriodEnd(endDate: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
             try {
-                val currentCycle = repository.getCurrentCycle() ?: return@launch
-                val updatedCycle = currentCycle.copy(endDate = Calendar.getInstance().timeInMillis)
+                val currentCycle = repository.getCurrentCycle()
+                if (currentCycle == null || currentCycle.endDate != null) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "There is no active period to end."
+                    )
+                    return@launch
+                }
+                if (endDate > System.currentTimeMillis()) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "Period end date cannot be in the future."
+                    )
+                    return@launch
+                }
+                if (endDate < currentCycle.startDate) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "Period end date cannot be before its start date."
+                    )
+                    return@launch
+                }
+
+                val updatedCycle = currentCycle.copy(endDate = endDate)
                 repository.updateCycle(updatedCycle)
-                
                 loadCurrentCycle()
-                
                 _uiState.value = _uiState.value.copy(
                     successMessage = "Period end logged successfully"
                 )
