@@ -294,16 +294,13 @@ class QuranDataLoaderService(private val context: Context) {
                     val englishTranslation = englishAyahMap["text"] as? String
                     
                     // Get Arabic text from corresponding Arabic ayah (if available)
-                    var arabicText = ""
-                    if (arabicAyahsList != null && index < arabicAyahsList.size) {
-                        val arabicAyahMap = arabicAyahsList[index] as? Map<*, *>
-                        val arabicAyahNumber = (arabicAyahMap?.get("numberInSurah") as? Number)?.toInt()
-                        if (arabicAyahNumber != ayahNumberInSurah) {
-                            Log.e(TAG, "Arabic/translation ayah order mismatch in Surah " + number)
-                            return null
-                        }
-                        arabicText = arabicAyahMap?.get("text") as? String ?: ""
+                    val arabicAyahMap = arabicAyahsList.getOrNull(index) as? Map<*, *>
+                    val arabicAyahNumber = (arabicAyahMap?.get("numberInSurah") as? Number)?.toInt()
+                    if (arabicAyahNumber != ayahNumberInSurah) {
+                        Log.e(TAG, "Arabic/translation ayah order mismatch in Surah " + number)
+                        return null
                     }
+                    val arabicText = arabicAyahMap?.get("text") as? String ?: ""
                     
                     // If no Arabic from separate API call, try to get from English response
                     // (some endpoints may include Arabic)
@@ -318,10 +315,10 @@ class QuranDataLoaderService(private val context: Context) {
                     }
                     
                     // Use the global ayah number for the verified AlQuran Cloud recitation URL.
-                    val globalAyahNumber = (arabicAyahMap["number"] as? Number)?.toInt()
-                    val audioObject = arabicAyahMap["audio"] as? Map<*, *>
+                    val globalAyahNumber = (arabicAyahMap?.get("number") as? Number)?.toInt()
+                    val audioObject = arabicAyahMap?.get("audio") as? Map<*, *>
                     val audio = (audioObject?.get("audio") as? String)
-                        ?: (arabicAyahMap["audio"] as? String)
+                        ?: (arabicAyahMap?.get("audio") as? String)
                         ?: globalAyahNumber?.takeIf { it > 0 }?.let {
                             "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3"
                         }
