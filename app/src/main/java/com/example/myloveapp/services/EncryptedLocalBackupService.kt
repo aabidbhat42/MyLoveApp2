@@ -1,0 +1,508 @@
+package com.example.myloveapp.services
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.room.withTransaction
+import com.example.myloveapp.data.database.CycleDatabase
+import com.example.myloveapp.data.models.*
+import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.zip.CipherInputStream
+import java.util.zip.CipherOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+data class LocalBackupSummary(
+    val cycles: Int,
+    val moods: Int,
+    val symptoms: Int,
+    val sleepEntries: Int,
+    val photos: Int,
+    val specialDates: Int,
+    val missingPhotoFiles: Int = 0
+)
+
+/**
+ * Exports the app's local records and private memory photos to a password-
+ * protected AES-256-GCM archive. Restore validates and stages the complete
+ * archive before replacing the current database and photo directory.
+ */
+class EncryptedLocalBackupService(
+    context: Context,
+    private val database: CycleDatabase,
+    private val photoStorageService: PhotoStorageService
+) {
+    private val appContext = context.applicationContext
+    private val gson = Gson()
+
+    companion object {
+        private const val TAG = "EncryptedLocalBackup"
+        private const val FORMAT_VERSION = 1
+        private const val MIN_PASSPHRASE_LENGTH = 12
+        private const val MAX_KDF_ITERATIONS = 1_000_000
+        private const val JSON_ENTRY = "backup.json"
+        private const val MAX_BACKUP_BYTES = 600L * 1024L * 1024L
+        private const val MAX_JSON_BYTES = 32L * 1024L * 1024L
+        private const val MAX_PHOTO_BYTES = 100L * 1024L * 1024L
+        private const val MAX_TOTAL_PHOTO_BYTES = 512L * 1024L * 1024L
+        private const val MAX_PHOTOS = 1000
+        private const val MAX_RECORDS_PER_TABLE = 100_000
+    }
+
+    private data class BackupPayload(
+        val formatVersion: Int = FORMAT_VERSION,
+        val exportedAtMillis: Long,
+        val cycles: List<Cycle>,
+        val moods: List<Mood>,
+        val symptoms: List<Symptom>,
+        val sleepEntries: List<SleepEntry>,
+        val photos: List<PhotoMemory>,
+        val specialDates: List<SpecialDate>
+    )
+
+    private data class ExtractedArchive(
+        val payload: BackupPayload,
+        val photoDirectory: File,
+        val photoFileNames: Set<String>
+    )
+
+    suspend fun exportToUri(uri: Uri, passphrase: String): LocalBackupSummary =
+        withContext(Dispatchers.IO) {
+            validatePassphrase(passphrase)
+
+            val cycles = database.cycleDao().getAllCyclesList()
+            val moods = database.moodDao().getAllMoodsForTraining()
+            val symptoms = database.symptomDao().getAllSymptomsForBackup()
+            val sleepEntries = database.sleepDao().getAllSleepEntriesList()
+            val allPhotos = database.photoDao().getAllPhotosList()
+            val specialDates = database.specialDateDao().getAllDatesList()
+
+            val availablePhotos = allPhotos.filter { photo ->
+                isSafePhotoName(photo.fileName) &&
+                    photoStorageService.getPhotoPath(photo.fileName) != null
+            }
+            val missingPhotos = allPhotos.size - availablePhotos.size
+            require(availablePhotos.size <= MAX_PHOTOS) {
+                "This backup contains too many photos for the supported archive format."
+            }
+
+            var totalPhotoBytes = 0L
+            availablePhotos.forEach { photo ->
+                val photoFile = File(photoStorageService.getPhotoPath(photo.fileName)!!)
+                val length = photoFile.length()
+                require(length in 1..MAX_PHOTO_BYTES) {
+                    "A memory photo exceeds the 100 MB per-photo backup limit."
+                }
+                totalPhotoBytes += length
+                require(totalPhotoBytes <= MAX_TOTAL_PHOTO_BYTES) {
+                    "Memory photos exceed the 512 MB backup limit."
+                }
+            }
+
+            val payload = BackupPayload(
+                exportedAtMillis = System.currentTimeMillis(),
+                cycles = cycles,
+                moods = moods,
+                symptoms = symptoms,
+                sleepEntries = sleepEntries,
+                photos = availablePhotos,
+                specialDates = specialDates
+            )
+
+            val salt = ByteArray(16).also(SecureRandom()::nextBytes)
+            val nonce = ByteArray(12).also(SecureRandom()::nextBytes)
+            val header = BackupEncryption.createHeader(
+                salt = salt,
+                nonce = nonce,
+                iterations = BackupEncryption.DEFAULT_ITERATIONS
+            )
+            val cipher = BackupEncryption.createCipher(
+                passphrase = passphrase,
+                salt = salt,
+                nonce = nonce,
+                iterations = BackupEncryption.DEFAULT_ITERATIONS,
+                mode = Cipher.ENCRYPT_MODE,
+                authenticatedHeader = header
+            )
+
+            val output = appContext.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("The selected destination could not be opened.")
+            BufferedOutputStream(output).use { rawOutput ->
+                rawOutput.write(header)
+                rawOutput.flush()
+
+                ZipOutputStream(CipherOutputStream(rawOutput, cipher)).use { zip ->
+                    zip.putNextEntry(ZipEntry(JSON_ENTRY))
+                    val writer = OutputStreamWriter(zip, StandardCharsets.UTF_8)
+                    gson.toJson(payload, writer)
+                    writer.flush()
+                    zip.closeEntry()
+
+                    availablePhotos.forEach { photo ->
+                        val photoPath = photoStorageService.getPhotoPath(photo.fileName)
+                            ?: throw IllegalStateException("A memory photo disappeared during backup.")
+                        zip.putNextEntry(ZipEntry("photos/${photo.fileName}"))
+                        FileInputStream(photoPath).use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                    zip.finish()
+                }
+            }
+
+            LocalBackupSummary(
+                cycles = cycles.size,
+                moods = moods.size,
+                symptoms = symptoms.size,
+                sleepEntries = sleepEntries.size,
+                photos = availablePhotos.size,
+                specialDates = specialDates.size,
+                missingPhotoFiles = missingPhotos
+            )
+        }
+
+    suspend fun restoreFromUri(uri: Uri, passphrase: String): LocalBackupSummary =
+        withContext(Dispatchers.IO) {
+            validatePassphrase(passphrase)
+
+            val temporaryZip = File(appContext.cacheDir, "mylove_restore_${UUID.randomUUID()}.zip")
+            val stagingPhotos = File(
+                appContext.filesDir,
+                "memories_restore_${UUID.randomUUID()}"
+            )
+
+            try {
+                decryptToTemporaryFile(uri, passphrase, temporaryZip)
+                if (!stagingPhotos.mkdirs()) {
+                    throw IllegalStateException("Could not create a private restore staging folder.")
+                }
+
+                val extracted = extractAndValidateArchive(temporaryZip, stagingPhotos)
+                replaceLocalData(extracted)
+
+                val payload = extracted.payload
+                LocalBackupSummary(
+                    cycles = payload.cycles.size,
+                    moods = payload.moods.size,
+                    symptoms = payload.symptoms.size,
+                    sleepEntries = payload.sleepEntries.size,
+                    photos = payload.photos.size,
+                    specialDates = payload.specialDates.size
+                )
+            } finally {
+                temporaryZip.delete()
+                // On success the staged photo directory is moved into place.
+                // On failure this removes only the uncommitted staged files.
+                stagingPhotos.deleteRecursively()
+            }
+        }
+
+    private fun decryptToTemporaryFile(uri: Uri, passphrase: String, destination: File) {
+        val source = appContext.contentResolver.openInputStream(uri)
+            ?: throw IllegalArgumentException("The selected backup file could not be opened.")
+
+        BufferedInputStream(source).use { bufferedInput ->
+            val input = DataInputStream(bufferedInput)
+            val magic = ByteArray(BackupEncryption.MAGIC.size)
+            input.readFully(magic)
+            require(magic.contentEquals(BackupEncryption.MAGIC)) {
+                "This is not a MyLoveApp encrypted backup."
+            }
+
+            val version = input.readInt()
+            require(version == FORMAT_VERSION) {
+                "This backup version is not supported by this app version."
+            }
+            val iterations = input.readInt()
+            require(iterations in BackupEncryption.MIN_ITERATIONS..MAX_KDF_ITERATIONS) {
+                "The backup has invalid encryption parameters."
+            }
+            val salt = ByteArray(16).also(input::readFully)
+            val nonce = ByteArray(12).also(input::readFully)
+            val header = BackupEncryption.createHeader(salt, nonce, iterations)
+            val cipher = BackupEncryption.createCipher(
+                passphrase = passphrase,
+                salt = salt,
+                nonce = nonce,
+                iterations = iterations,
+                mode = Cipher.DECRYPT_MODE,
+                authenticatedHeader = header
+            )
+
+            CipherInputStream(bufferedInput, cipher).use { decrypted ->
+                FileOutputStream(destination).use { output ->
+                    copyWithLimit(decrypted, output, MAX_BACKUP_BYTES)
+                }
+            }
+        }
+    }
+
+    private fun extractAndValidateArchive(zipFile: File, stagingPhotos: File): ExtractedArchive {
+        var jsonBytes: ByteArray? = null
+        val extractedPhotoNames = linkedSetOf<String>()
+        var totalPhotoBytes = 0L
+        var entryCount = 0
+
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entryCount++
+                require(entryCount <= MAX_PHOTOS + 1) { "The backup contains too many files." }
+                require(!entry.isDirectory) { "Directory entries are not supported in this backup." }
+
+                when {
+                    entry.name == JSON_ENTRY -> {
+                        require(jsonBytes == null) { "The backup contains duplicate metadata." }
+                        val bytes = ByteArrayOutputStream()
+                        copyWithLimit(zip, bytes, MAX_JSON_BYTES)
+                        jsonBytes = bytes.toByteArray()
+                    }
+
+                    entry.name.startsWith("photos/") -> {
+                        val fileName = entry.name.removePrefix("photos/")
+                        require(isSafePhotoName(fileName)) {
+                            "The backup contains an invalid photo filename."
+                        }
+                        require(extractedPhotoNames.add(fileName)) {
+                            "The backup contains duplicate photo files."
+                        }
+
+                        val destination = File(stagingPhotos, fileName)
+                        val count = FileOutputStream(destination).use { output ->
+                            copyWithLimit(zip, output, MAX_PHOTO_BYTES)
+                        }
+                        require(count > 0L) { "The backup contains an empty photo file." }
+                        totalPhotoBytes += count
+                        require(totalPhotoBytes <= MAX_TOTAL_PHOTO_BYTES) {
+                            "The backup exceeds the supported photo storage limit."
+                        }
+                    }
+
+                    else -> throw IllegalArgumentException("The backup contains an unsupported file entry.")
+                }
+                zip.closeEntry()
+            }
+        }
+
+        val metadata = jsonBytes
+            ?: throw IllegalArgumentException("The backup metadata is missing.")
+        val payload = gson.fromJson(
+            String(metadata, StandardCharsets.UTF_8),
+            BackupPayload::class.java
+        ) ?: throw IllegalArgumentException("The backup metadata is invalid.")
+
+        validatePayload(payload, extractedPhotoNames)
+        return ExtractedArchive(payload, stagingPhotos, extractedPhotoNames)
+    }
+
+    private fun validatePayload(
+        payload: BackupPayload,
+        extractedPhotoNames: Set<String>
+    ) {
+        require(payload.formatVersion == FORMAT_VERSION) {
+            "This backup data version is not supported."
+        }
+
+        val recordSizes = listOf(
+            payload.cycles.size,
+            payload.moods.size,
+            payload.symptoms.size,
+            payload.sleepEntries.size,
+            payload.photos.size,
+            payload.specialDates.size
+        )
+        require(recordSizes.all { it <= MAX_RECORDS_PER_TABLE }) {
+            "The backup contains too many records."
+        }
+
+        val cycleIds = payload.cycles.map { it.id }
+        require(cycleIds.all { it > 0L } && cycleIds.distinct().size == cycleIds.size) {
+            "The backup contains invalid or duplicate cycle IDs."
+        }
+        val cycleIdSet = cycleIds.toSet()
+        require(payload.moods.all { it.id > 0L && it.cycleId in cycleIdSet }) {
+            "The backup contains mood records with missing cycle references."
+        }
+        require(payload.symptoms.all { it.id > 0L && it.cycleId in cycleIdSet }) {
+            "The backup contains symptom records with missing cycle references."
+        }
+
+        // Accessing enum names also detects missing/unknown enum values produced
+        // by malformed or incompatible JSON before any live data is changed.
+        payload.moods.forEach { require(it.moodType.name.isNotBlank()) }
+        payload.symptoms.forEach { require(it.symptomType.name.isNotBlank()) }
+
+        val legacyIds = payload.cycles.mapNotNull { it.legacyMenstrualId }
+        require(legacyIds.distinct().size == legacyIds.size) {
+            "The backup contains duplicate imported period identifiers."
+        }
+
+        require(payload.photos.size <= MAX_PHOTOS)
+        val photoNames = payload.photos.map { it.fileName }
+        require(photoNames.all(::isSafePhotoName) && photoNames.distinct().size == photoNames.size) {
+            "The backup contains invalid photo metadata."
+        }
+        require(photoNames.toSet() == extractedPhotoNames) {
+            "The backup's photo metadata does not match its photo files."
+        }
+
+        require(payload.specialDates.all { it.month in 1..12 && it.day in 1..31 }) {
+            "The backup contains an invalid special date."
+        }
+        require(payload.specialDates.map { it.id }.distinct().size == payload.specialDates.size) {
+            "The backup contains duplicate special-date identifiers."
+        }
+    }
+
+    private suspend fun replaceLocalData(archive: ExtractedArchive) {
+        val livePhotos = File(appContext.filesDir, "memories")
+        val previousPhotos = File(
+            appContext.filesDir,
+            "memories_previous_${UUID.randomUUID()}"
+        )
+        val hadPreviousPhotos = livePhotos.exists()
+
+        if (hadPreviousPhotos && !livePhotos.renameTo(previousPhotos)) {
+            throw IllegalStateException("Could not safely stage the existing photo collection.")
+        }
+        if (!archive.photoDirectory.renameTo(livePhotos)) {
+            if (hadPreviousPhotos) previousPhotos.renameTo(livePhotos)
+            throw IllegalStateException("Could not install the restored photo collection.")
+        }
+        photoStorageService.clearBitmapCache()
+
+        try {
+            database.withTransaction {
+                // Remove children before their cycle parents because the
+                // mood and symptom tables enforce foreign-key relationships.
+                database.moodDao().deleteAllMoods()
+                database.symptomDao().deleteAllSymptoms()
+                database.cycleDao().deleteAllCycles()
+                database.sleepDao().deleteAllSleepEntries()
+                database.photoDao().deleteAllPhotos()
+                database.specialDateDao().deleteAll()
+
+                val data = archive.payload
+                if (data.cycles.isNotEmpty()) database.cycleDao().insertAllCycles(data.cycles)
+                if (data.moods.isNotEmpty()) database.moodDao().insertAllMoods(data.moods)
+                if (data.symptoms.isNotEmpty()) database.symptomDao().insertAllSymptoms(data.symptoms)
+                if (data.sleepEntries.isNotEmpty()) database.sleepDao().insertAllSleepEntries(data.sleepEntries)
+                if (data.photos.isNotEmpty()) database.photoDao().insertAllPhotos(data.photos)
+                if (data.specialDates.isNotEmpty()) database.specialDateDao().insertAll(data.specialDates)
+            }
+        } catch (e: Exception) {
+            livePhotos.deleteRecursively()
+            if (hadPreviousPhotos && !previousPhotos.renameTo(livePhotos)) {
+                Log.e(TAG, "Could not roll back the previous photo directory after restore failure.")
+            }
+            photoStorageService.clearBitmapCache()
+            throw e
+        }
+
+        if (hadPreviousPhotos) previousPhotos.deleteRecursively()
+        photoStorageService.clearBitmapCache()
+    }
+
+    private fun validatePassphrase(passphrase: String) {
+        require(passphrase.length >= MIN_PASSPHRASE_LENGTH) {
+            "Use a backup password with at least 12 characters."
+        }
+    }
+
+    private fun isSafePhotoName(fileName: String): Boolean =
+        fileName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) &&
+            fileName != "." && fileName != ".."
+
+    private fun copyWithLimit(input: InputStream, output: OutputStream, limit: Long): Long {
+        val buffer = ByteArray(32 * 1024)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count == -1) break
+            total += count
+            require(total <= limit) { "The backup exceeds the supported file size limit." }
+            output.write(buffer, 0, count)
+        }
+        return total
+    }
+}
+
+/** Pure JVM cryptography helpers; the header is authenticated as AES-GCM AAD. */
+internal object BackupEncryption {
+    val MAGIC: ByteArray = "MLVEBKP1".toByteArray(StandardCharsets.US_ASCII)
+    const val DEFAULT_ITERATIONS = 310_000
+    const val MIN_ITERATIONS = 100_000
+    private const val KEY_BITS = 256
+    private const val GCM_TAG_BITS = 128
+
+    fun createHeader(salt: ByteArray, nonce: ByteArray, iterations: Int): ByteArray {
+        require(salt.size == 16)
+        require(nonce.size == 12)
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { header ->
+            header.write(MAGIC)
+            header.writeInt(1)
+            header.writeInt(iterations)
+            header.write(salt)
+            header.write(nonce)
+        }
+        return bytes.toByteArray()
+    }
+
+    fun createCipher(
+        passphrase: String,
+        salt: ByteArray,
+        nonce: ByteArray,
+        iterations: Int,
+        mode: Int,
+        authenticatedHeader: ByteArray
+    ): Cipher {
+        require(passphrase.length >= 12)
+        require(iterations in MIN_ITERATIONS..1_000_000)
+        val passwordChars = passphrase.toCharArray()
+        val spec = PBEKeySpec(passwordChars, salt, iterations, KEY_BITS)
+        val keyBytes = try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec)
+                .encoded
+        } finally {
+            spec.clearPassword()
+            passwordChars.fill('\u0000')
+        }
+
+        return try {
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(
+                    mode,
+                    SecretKeySpec(keyBytes, "AES"),
+                    GCMParameterSpec(GCM_TAG_BITS, nonce)
+                )
+                updateAAD(authenticatedHeader)
+            }
+        } finally {
+            keyBytes.fill(0)
+        }
+    }
+}
