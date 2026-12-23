@@ -540,7 +540,7 @@ internal object BackupEncryption {
             SecretKeyFactory.getInstance(kdfName).generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
-            passwordChars.fill('\\u0000')
+            passwordChars.fill(0.toChar())
         }
 
         return try {
