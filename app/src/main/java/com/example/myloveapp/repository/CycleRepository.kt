@@ -34,6 +34,9 @@ class CycleRepository(
     ): Cycle? = cycleDao.findOverlappingCycle(startDate, endDate, excludeCycleId)
     
     suspend fun insertCycle(cycle: Cycle): Long = cycleDao.insertCycle(cycle)
+
+    suspend fun insertCycleIfNoOverlap(cycle: Cycle): Long =
+        cycleDao.insertCycleIfNoOverlap(cycle)
     
     suspend fun updateCycle(cycle: Cycle) = cycleDao.updateCycle(cycle)
     
