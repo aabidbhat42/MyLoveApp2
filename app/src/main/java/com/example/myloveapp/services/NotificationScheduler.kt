@@ -124,7 +124,9 @@ class NotificationScheduler(private val context: Context) {
     }
     
     /**
-     * Schedule prayer time notifications using AlAdhan API
+     * Fetch prayer times for today and tomorrow, schedule each as one-time work,
+     * and arrange a daily refresh. Prayer times move each day, so a fixed
+     * 24-hour periodic request is not suitable.
      */
     suspend fun schedulePrayerNotifications(
         prayerTimeService: PrayerTimeService,
@@ -133,42 +135,91 @@ class NotificationScheduler(private val context: Context) {
         method: Int = 1,
         school: Int = 1
     ) {
-        val prayerTimes = prayerTimeService.getPrayerTimesForCity(city, country, method, school)
-        if (prayerTimes.isEmpty()) {
-            throw IllegalStateException("No prayer times returned for $city, $country. Check the location spelling and try again.")
+        val dateFormat = java.text.SimpleDateFormat("dd-MM-yyyy", java.util.Locale.US)
+        val today = java.util.Calendar.getInstance()
+        val tomorrow = (today.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
         }
-        
-        prayerTimes.forEach { prayerTime ->
-            val preference = NotificationPreference(
-                id = "prayer_${prayerTime.name.lowercase()}",
-                enabled = true,
-                title = "Prayer Time",
-                message = when (prayerTime.name) {
+        val dates = listOf(today.time, tomorrow.time).map(dateFormat::format)
+        var scheduledCount = 0
+        val now = System.currentTimeMillis()
+
+        dates.forEach { date ->
+            val prayerTimes = prayerTimeService.getPrayerTimesForCity(
+                city = city,
+                country = country,
+                method = method,
+                school = school,
+                date = date
+            )
+            prayerTimes.forEach { prayerTime ->
+                val triggerAt = prayerTime.time.time
+                if (triggerAt <= now) return@forEach
+
+                val message = when (prayerTime.name) {
                     PrayerTimeService.FAJR -> "My love, time for Fajr 🌅"
                     PrayerTimeService.DHUHR -> "Time for Dhuhr, my sunshine ☀️"
                     PrayerTimeService.ASR -> "Asr time, jaan 🤲"
                     PrayerTimeService.MAGHRIB -> "Maghrib prayer, my love 🌆"
                     PrayerTimeService.ISHA -> "Isha time, beautiful 🌙"
                     else -> "Time for ${prayerTime.name} prayer"
-                },
-                hour = {
-                    val cal = Calendar.getInstance()
-                    cal.time = prayerTime.time
-                    cal.get(Calendar.HOUR_OF_DAY)
-                }(),
-                minute = {
-                    val cal = Calendar.getInstance()
-                    cal.time = prayerTime.time
-                    cal.get(Calendar.MINUTE)
-                }(),
-                soundEnabled = true,
-                vibrationEnabled = true
-            )
-            
-            scheduleRecurringNotification(preference)
+                }
+                val inputData = Data.Builder()
+                    .putString("title", "Prayer Time")
+                    .putString("message", message)
+                    .putString("preference_id", "prayer_${prayerTime.name.lowercase()}")
+                    .build()
+                val request = OneTimeWorkRequestBuilder<NotificationWorker>()
+                    .setInitialDelay(triggerAt - now, TimeUnit.MILLISECONDS)
+                    .setInputData(inputData)
+                    .addTag("prayer_notifications")
+                    .build()
+                workManager.enqueueUniqueWork(
+                    "prayer_${prayerTime.name.lowercase()}_${date.replace("-", "")}",
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+                scheduledCount++
+            }
         }
+
+        if (scheduledCount == 0) {
+            throw IllegalStateException(
+                "No upcoming prayer times could be scheduled for $city, $country. Check the location and try again."
+            )
+        }
+
+        // Recalculate just after the next local midnight. This refreshes both
+        // today's remaining prayers and tomorrow's schedule using fresh API data.
+        val nextRefresh = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 5)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val refreshData = Data.Builder()
+            .putString("city", city)
+            .putString("country", country)
+            .putInt("method", method)
+            .putInt("school", school)
+            .build()
+        val refreshRequest = OneTimeWorkRequestBuilder<PrayerScheduleRefreshWorker>()
+            .setInitialDelay(
+                (nextRefresh.timeInMillis - System.currentTimeMillis()).coerceAtLeast(0),
+                TimeUnit.MILLISECONDS
+            )
+            .setInputData(refreshData)
+            .addTag("prayer_schedule_refresh")
+            .build()
+        workManager.enqueueUniqueWork(
+            "prayer_schedule_refresh",
+            ExistingWorkPolicy.REPLACE,
+            refreshRequest
+        )
+        Log.d(TAG, "Scheduled $scheduledCount upcoming prayer notifications for $city, $country")
     }
-    
+
     /**
      * Cancel a scheduled notification
      */
