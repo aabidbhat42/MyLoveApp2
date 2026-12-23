@@ -52,6 +52,9 @@ interface MoodDao {
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMood(mood: Mood): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllMoods(moods: List<Mood>)
     
     /**
      * Update an existing mood

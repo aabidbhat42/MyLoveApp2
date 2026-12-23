@@ -35,11 +35,17 @@ interface SymptomDao {
     @Query("SELECT * FROM symptoms WHERE symptomType = :type AND cycleId = :cycleId")
     suspend fun getSymptomsByType(cycleId: Long, type: SymptomType): List<Symptom>
     
+    @Query("SELECT * FROM symptoms ORDER BY date DESC")
+    suspend fun getAllSymptomsForBackup(): List<Symptom>
+
     /**
      * Insert a new symptom
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSymptom(symptom: Symptom): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllSymptoms(symptoms: List<Symptom>)
     
     /**
      * Update an existing symptom

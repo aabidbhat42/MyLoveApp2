@@ -32,6 +32,9 @@ interface CycleDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCycle(cycle: Cycle): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllCycles(cycles: List<Cycle>)
+
     @Transaction
     suspend fun insertCycleIfNoOverlap(cycle: Cycle): Long {
         if (findOverlappingCycle(cycle.startDate, cycle.endDate) != null) return -1L

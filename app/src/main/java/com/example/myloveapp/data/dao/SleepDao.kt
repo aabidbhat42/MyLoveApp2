@@ -22,6 +22,9 @@ interface SleepDao {
     @Query("SELECT * FROM sleep_entries ORDER BY date DESC")
     suspend fun getAllSleepEntriesList(): List<SleepEntry>
     
+    @Query("SELECT * FROM sleep_entries ORDER BY date DESC")
+    suspend fun getAllSleepEntriesList(): List<SleepEntry>
+
     /**
      * Get sleep entry for a specific date
      */
@@ -39,6 +42,9 @@ interface SleepDao {
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSleepEntry(sleepEntry: SleepEntry): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllSleepEntries(entries: List<SleepEntry>)
     
     /**
      * Update an existing sleep entry
