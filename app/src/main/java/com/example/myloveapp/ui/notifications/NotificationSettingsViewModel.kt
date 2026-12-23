@@ -14,7 +14,9 @@ data class NotificationSettingsUiState(
     val preferences: List<NotificationPreference> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val notificationsEnabled: Boolean = true
+    val notificationsEnabled: Boolean = true,
+    val prayerCity: String = "Srinagar",
+    val prayerCountry: String = "India"
 )
 
 class NotificationSettingsViewModel(
@@ -35,10 +37,13 @@ class NotificationSettingsViewModel(
             try {
                 val prefs = repository.getAllPreferences()
                 val notificationsEnabled = repository.areNotificationsEnabled()
+                val location = repository.getPrayerLocation()
                 
                 _uiState.value = _uiState.value.copy(
                     preferences = prefs,
-                    notificationsEnabled = notificationsEnabled
+                    notificationsEnabled = notificationsEnabled,
+                    prayerCity = location.first,
+                    prayerCountry = location.second
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -97,10 +102,26 @@ class NotificationSettingsViewModel(
         }
     }
     
-    fun schedulePrayerNotifications(latitude: Double = 0.0, longitude: Double = 0.0) {
+    fun savePrayerLocation(city: String, country: String) {
+        val cleanCity = city.trim()
+        val cleanCountry = country.trim()
+        if (cleanCity.isBlank() || cleanCountry.isBlank()) {
+            _uiState.value = _uiState.value.copy(error = "Enter both a city and country.")
+            return
+        }
+        repository.savePrayerLocation(cleanCity, cleanCountry)
+        _uiState.value = _uiState.value.copy(prayerCity = cleanCity, prayerCountry = cleanCountry)
+    }
+
+    fun schedulePrayerNotifications() {
         viewModelScope.launch {
             try {
-                scheduler.schedulePrayerNotifications(prayerTimeService, latitude, longitude)
+                val location = repository.getPrayerLocation()
+                val method = repository.getPrayerCalculationMethod()
+                val school = repository.getPrayerSchool()
+                scheduler.schedulePrayerNotifications(
+                    prayerTimeService, location.first, location.second, method, school
+                )
                 loadPreferences()
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
