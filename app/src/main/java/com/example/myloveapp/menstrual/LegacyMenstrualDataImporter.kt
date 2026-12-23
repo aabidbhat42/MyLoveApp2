@@ -28,7 +28,7 @@ class LegacyMenstrualDataImporter(
             sourceRecords.forEach { legacy ->
                 val start = parseDate(legacy.startDateIso)
                 val end = legacy.endDateIso?.let(::parseDate)
-                val hasInvalidEnd = legacy.endDateIso != null &&
+                val hasInvalidEnd = start != null && legacy.endDateIso != null &&
                     (end == null || end < start)
                 if (start == null || hasInvalidEnd) {
                     skipped++
