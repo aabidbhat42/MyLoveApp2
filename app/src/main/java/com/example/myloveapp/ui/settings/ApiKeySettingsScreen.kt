@@ -153,9 +153,9 @@ fun ApiKeySettingsScreen(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                     )
                     Text(
-                        text = "Your API key is stored securely on your device only. " +
-                                "It is never shared or uploaded to external servers. " +
-                                "If you don't enter a custom key, the app will use the default key from the build configuration.",
+                        text = "Your key is saved in this app's private storage on this device. " +
+                                "It is sent to DeepSeek when you use the AI chat. " +
+                                "Do not use a key that you cannot afford to expose; a production app should call DeepSeek through a secure backend.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
