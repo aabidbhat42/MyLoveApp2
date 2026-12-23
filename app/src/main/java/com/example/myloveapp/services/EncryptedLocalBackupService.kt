@@ -276,16 +276,30 @@ class EncryptedLocalBackupService(
      */
     suspend fun recoverPendingRestore() = withContext(Dispatchers.IO) {
         val pending = pendingRestoreDirectory
-        if (!pending.exists()) return@withContext
+        if (!pending.exists()) {
+            cleanupAbandonedRestoreStaging()
+            return@withContext
+        }
 
         val journalFile = File(pending, "journal.json")
         if (!journalFile.isFile) {
             // The app can only reach this state if it was interrupted while
             // preparing the journal. Live data has not been touched yet.
             pending.deleteRecursively()
+            cleanupAbandonedRestoreStaging()
             return@withContext
         }
         applyPendingRestore(pending)
+        cleanupAbandonedRestoreStaging()
+    }
+
+    private fun cleanupAbandonedRestoreStaging() {
+        appContext.filesDir.listFiles()
+            ?.filter { it.name.startsWith("memories_restore_") }
+            ?.forEach { it.deleteRecursively() }
+        appContext.cacheDir.listFiles()
+            ?.filter { it.name.startsWith("mylove_restore_") && it.name.endsWith(".zip") }
+            ?.forEach { it.delete() }
     }
 
     private fun persistPendingRestore(archive: ExtractedArchive): File {
