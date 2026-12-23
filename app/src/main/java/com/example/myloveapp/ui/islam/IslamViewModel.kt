@@ -17,6 +17,7 @@ data class IslamUiState(
     val prayerTimes: List<PrayerTimeService.PrayerTime> = emptyList(),
     val isLoadingVerse: Boolean = false,
     val isLoadingPrayers: Boolean = false,
+    val prayerError: String? = null,
     val error: String? = null,
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
@@ -247,7 +248,7 @@ class IslamViewModel(
     
     fun loadPrayerTimes() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoadingPrayers = true, error = null)
+            _uiState.value = _uiState.value.copy(isLoadingPrayers = true, prayerError = null)
             try {
                 val location = notificationRepository.getPrayerLocation()
                 val prayers = prayerTimeService.getPrayerTimesForCity(
@@ -260,12 +261,15 @@ class IslamViewModel(
                     prayerTimes = prayers,
                     prayerCity = location.first,
                     prayerCountry = location.second,
-                    isLoadingPrayers = false
+                    isLoadingPrayers = false,
+                    prayerError = if (prayers.isEmpty()) {
+                        "Prayer times could not be retrieved for ${location.first}, ${location.second}. Check the location and internet connection, then retry."
+                    } else null
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoadingPrayers = false,
-                    error = "Failed to load prayer times: ${e.message}"
+                    prayerError = "Failed to load prayer times. Check your connection and retry."
                 )
             }
         }
