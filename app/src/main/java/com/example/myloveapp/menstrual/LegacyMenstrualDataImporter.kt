@@ -27,15 +27,17 @@ class LegacyMenstrualDataImporter(
             val dao = target.cycleDao()
             sourceRecords.forEach { legacy ->
                 val start = parseDate(legacy.startDateIso)
-                if (start == null) {
+                val end = legacy.endDateIso?.let(::parseDate)
+                val hasInvalidEnd = legacy.endDateIso != null &&
+                    (end == null || end < start)
+                if (start == null || hasInvalidEnd) {
                     skipped++
                 } else {
-                    val end = legacy.endDateIso?.let(::parseDate)
                     val id = dao.insertImportedCycle(
                         Cycle(
                             startDate = start,
                             endDate = end,
-                            flowLevel = legacy.flowLevel,
+                            flowLevel = legacy.flowLevel.coerceIn(0, 3),
                             legacySymptomsJson = legacy.symptomsJson,
                             legacyMood = legacy.mood,
                             legacyNotes = legacy.notes,
