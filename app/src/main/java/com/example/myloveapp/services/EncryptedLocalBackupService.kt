@@ -111,6 +111,8 @@ class EncryptedLocalBackupService(
 
     private val pendingRestoreDirectory: File
         get() = File(appContext.filesDir, "restore_pending")
+    private val completedRestoreMarker: File
+        get() = File(appContext.filesDir, "restore_committed")
 
     suspend fun exportToUri(uri: Uri, passphrase: String): LocalBackupSummary =
         withContext(Dispatchers.IO) {
@@ -276,6 +278,15 @@ class EncryptedLocalBackupService(
      */
     suspend fun recoverPendingRestore() = withContext(Dispatchers.IO) {
         val pending = pendingRestoreDirectory
+        if (completedRestoreMarker.isFile) {
+            // The database transaction and completion marker were committed.
+            // Cleanup may have been interrupted, but the new data is complete.
+            pending.deleteRecursively()
+            File(appContext.filesDir, "memories_restore_install").deleteRecursively()
+            completedRestoreMarker.delete()
+            cleanupAbandonedRestoreStaging()
+            return@withContext
+        }
         if (!pending.exists()) {
             cleanupAbandonedRestoreStaging()
             return@withContext
@@ -678,8 +689,19 @@ class EncryptedLocalBackupService(
             .commit()
         check(migrationSaved) { "Could not persist the restore completion marker." }
 
+        // This marker is outside the journal directory and is committed only
+        // after the database transaction. If cleanup is interrupted, startup
+        // can distinguish a completed restore from one that needs replay.
+        val markerTemporary = File(appContext.filesDir, "restore_committed.tmp")
+        writeDurably(markerTemporary, byteArrayOf(1))
+        check(markerTemporary.renameTo(completedRestoreMarker)) {
+            "Could not persist the restore completion marker."
+        }
+
         previousPhotos.deleteRecursively()
         pendingRestore.deleteRecursively()
+        File(appContext.filesDir, "memories_restore_install").deleteRecursively()
+        completedRestoreMarker.delete()
         photoStorageService.clearBitmapCache()
     }
 
