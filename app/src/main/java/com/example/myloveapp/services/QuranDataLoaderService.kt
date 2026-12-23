@@ -156,9 +156,9 @@ class QuranDataLoaderService(private val context: Context) {
             val arabicBody = arabicResponse.body?.string()
             
             if (!arabicResponse.isSuccessful || arabicBody == null) {
-                Log.w(TAG, "Failed to fetch Arabic from API, using English only: HTTP ${arabicResponse.code}")
-                // Still try to parse English-only data
-                return@withContext parseManualApiResponse(englishBody, arabicBody = null)
+                Log.e(TAG, "Arabic Uthmani edition unavailable: HTTP ${arabicResponse.code}")
+                // Never display a translation as if it were Arabic Quran text.
+                return@withContext null
             }
             
             // Parse combined Arabic and English data
