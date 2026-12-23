@@ -187,7 +187,13 @@ class QuranService {
             }
             
             Log.d(TAG, "Successfully parsed ayah: $surahNameEnglish:$ayahNumber")
-            
+
+            val englishText = fetchEditionText(surahNumber, ayahNumber, "en.sahih").orEmpty()
+            val transliterationText = fetchEditionText(surahNumber, ayahNumber, "en.transliteration").orEmpty()
+            if (englishText.isBlank()) {
+                Log.w(TAG, "No English translation available for the daily verse")
+            }
+
             val audioUrl = globalAyahNumber?.takeIf { it > 0 }?.let {
                 "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3"
             }
