@@ -50,12 +50,5 @@ interface CycleDao {
     suspend fun deleteCycle(cycle: Cycle)
     @Query("DELETE FROM cycles")
     suspend fun deleteAllCycles()
-    @Query("""
-        SELECT AVG(CASE
-            WHEN endDate IS NOT NULL THEN (julianday(endDate / 1000.0, 'unixepoch') - julianday(startDate / 1000.0, 'unixepoch'))
-            ELSE (julianday('now') - julianday(startDate / 1000.0, 'unixepoch'))
-        END) as avgLength
-        FROM cycles WHERE startDate IS NOT NULL
-    """)
     suspend fun getAverageCycleLength(): Double?
 }
