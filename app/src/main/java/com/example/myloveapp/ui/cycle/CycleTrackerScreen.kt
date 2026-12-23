@@ -55,17 +55,16 @@ fun CycleTrackerScreen(
         }
     }
     
-    // Handle error/success messages
-    LaunchedEffect(moodState.error) {
-        moodState.error?.let {
-            // Show error (could use Snackbar)
-            moodViewModel.clearError()
-        }
-    }
-    
-    LaunchedEffect(moodState.successMessage) {
-        moodState.successMessage?.let {
-            moodViewModel.clearSuccessMessage()
+    // Surface mood logging feedback before clearing it from the ViewModel.
+    LaunchedEffect(moodState.error, moodState.successMessage) {
+        val message = moodState.error ?: moodState.successMessage
+        if (!message.isNullOrBlank()) {
+            cycleSnackbarHostState.showSnackbar(message)
+            if (moodState.error != null) {
+                moodViewModel.clearError()
+            } else {
+                moodViewModel.clearSuccessMessage()
+            }
         }
     }
     
