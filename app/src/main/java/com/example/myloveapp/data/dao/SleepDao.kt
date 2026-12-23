@@ -17,11 +17,8 @@ interface SleepDao {
     fun getAllSleepEntries(): Flow<List<SleepEntry>>
     
     /**
-     * Get all sleep entries as list (for habit learning)
+     * Get all sleep entries as list (for habit learning and backup)
      */
-    @Query("SELECT * FROM sleep_entries ORDER BY date DESC")
-    suspend fun getAllSleepEntriesList(): List<SleepEntry>
-    
     @Query("SELECT * FROM sleep_entries ORDER BY date DESC")
     suspend fun getAllSleepEntriesList(): List<SleepEntry>
 
