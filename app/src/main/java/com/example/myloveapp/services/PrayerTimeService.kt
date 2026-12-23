@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
@@ -189,7 +190,7 @@ class PrayerTimeService {
 
         try {
             val today = date ?: SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
-            val url = okhttp3.HttpUrl.parse("https://api.aladhan.com/v1/timingsByCity/$today")!!.newBuilder()
+            val url = "https://api.aladhan.com/v1/timingsByCity/$today".toHttpUrl().newBuilder()
                 .addQueryParameter("city", cleanCity)
                 .addQueryParameter("country", cleanCountry)
                 .addQueryParameter("method", method.toString())
