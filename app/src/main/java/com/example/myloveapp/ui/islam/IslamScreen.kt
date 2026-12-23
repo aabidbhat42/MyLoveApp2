@@ -159,6 +159,7 @@ fun IslamScreen(
         PrayerTimesSection(
             prayerTimes = uiState.prayerTimes,
             isLoading = uiState.isLoadingPrayers,
+            locationText = "${uiState.prayerCity}, ${uiState.prayerCountry}",
             onRefresh = { viewModel.loadPrayerTimes() }
         )
         
@@ -247,6 +248,11 @@ fun DailyVerseSection(
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = IslamicBlue
+                )
+                Text(
+                    text = locationText,
+                    fontSize = 12.sp,
+                    color = IslamicBlue.copy(alpha = 0.7f)
                 )
                 TextButton(onClick = onRefresh) {
                     Text("🔄 Refresh")
@@ -465,6 +471,7 @@ fun DailyVerseSection(
 fun PrayerTimesSection(
     prayerTimes: List<com.example.myloveapp.services.PrayerTimeService.PrayerTime>,
     isLoading: Boolean,
+    locationText: String,
     onRefresh: () -> Unit
 ) {
     Card(
