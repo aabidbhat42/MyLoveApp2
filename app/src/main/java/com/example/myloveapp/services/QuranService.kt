@@ -188,192 +188,10 @@ class QuranService {
             
             Log.d(TAG, "Successfully parsed ayah: $surahNameEnglish:$ayahNumber")
             
-            // Get English translation - try multiple sources for reliability
-            var englishText = ""
-            try {
-                // First, check if translation is in the random response
-                val editionData = ayahData["edition"] as? Map<*, *>
-                englishText = editionData?.get("text") as? String ?: ""
-                
-                // If no translation in random response, fetch it separately using multiple editions
-                if (englishText.isEmpty()) {
-                    Log.d(TAG, "No translation in response, fetching separately...")
-                    
-                    // Try multiple translation editions for better reliability
-                    val translationEditions = listOf(
-                        "en.sahih",      // Sahih International (most popular)
-                        "en.asad",       // Asad translation
-                        "en.pickthall",  // Pickthall translation
-                        "en.yusufali"    // Yusuf Ali translation
-                    )
-                    
-                    // Try each edition until we get a translation
-                    for (edition in translationEditions) {
-                        if (englishText.isNotEmpty()) break
-                        
-                        try {
-                            val translationUrl = "$BASE_URL/ayah/$surahNumber:$ayahNumber/editions/$edition"
-                            val translationRequest = Request.Builder()
-                                .url(translationUrl)
-                                .get()
-                                .build()
-                            
-                            val translationResponse = okHttpClient.newCall(translationRequest).execute()
-                            
-                            if (!translationResponse.isSuccessful) {
-                                Log.w(TAG, "Translation request failed for $edition: HTTP ${translationResponse.code}")
-                                continue
-                            }
-                            
-                            val translationBody = translationResponse.body?.string()
-                            
-                            if (translationBody != null) {
-                                try {
-                                    val translationData = gson.fromJson(translationBody, Map::class.java) as? Map<*, *>
-                                    val translationAyahData = translationData?.get("data") as? Map<*, *>
-                                    
-                                    if (translationAyahData == null) {
-                                        Log.w(TAG, "Translation response data is null for $edition")
-                                        continue
-                                    }
-                                    
-                                    // The editions endpoint can return data in different formats
-                                    // Format 1: Direct text field in data
-                                    var text = translationAyahData.get("text") as? String ?: ""
-                                    
-                                    // Format 2: Nested edition format (e.g., "data": { "en.sahih": { "text": "..." } })
-                                    if (text.isEmpty()) {
-                                        val editionText = translationAyahData.get(edition) as? Map<*, *>
-                                        text = editionText?.get("text") as? String ?: ""
-                                    }
-                                    
-                                    // Format 3: Edition data might be at root level
-                                    if (text.isEmpty()) {
-                                        val editionText = translationData?.get(edition) as? Map<*, *>
-                                        text = editionText?.get("text") as? String ?: ""
-                                    }
-                                    
-                                    // Format 4: Check if data is a list (some APIs return arrays)
-                                    if (text.isEmpty() && translationAyahData is List<*>) {
-                                        val editionMap = (translationAyahData as List<*>).firstOrNull() as? Map<*, *>
-                                        text = editionMap?.get("text") as? String ?: ""
-                                    }
-                                    
-                                    if (text.isNotEmpty()) {
-                                        // Clean up HTML entities if present
-                                        text = text.replace("&quot;", "\"")
-                                            .replace("&#39;", "'")
-                                            .replace("&amp;", "&")
-                                            .replace("&lt;", "<")
-                                            .replace("&gt;", ">")
-                                        
-                                        englishText = text.trim()
-                                        Log.d(TAG, "Successfully fetched translation from $edition")
-                                        break
-                                    } else {
-                                        Log.d(TAG, "Translation text is empty for $edition, response structure: ${translationAyahData.keys}")
-                                    }
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Error parsing translation response for $edition: ${e.message}")
-                                    // Continue to next edition
-                                }
-                            } else {
-                                Log.w(TAG, "Translation response body is null for $edition")
-                            }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to fetch translation from $edition: ${e.message}")
-                            // Continue to next edition
-                        }
-                    }
-                    
-                    // If still no translation, try fetching with multiple editions in one request
-                    if (englishText.isEmpty()) {
-                        try {
-                            val translationUrl = "$BASE_URL/ayah/$surahNumber:$ayahNumber/editions/en.sahih,en.asad"
-                            val translationRequest = Request.Builder()
-                                .url(translationUrl)
-                                .get()
-                                .build()
-                            
-                            val translationResponse = okHttpClient.newCall(translationRequest).execute()
-                            val translationBody = translationResponse.body?.string()
-                            
-                            if (translationResponse.isSuccessful && translationBody != null) {
-                                val translationData = gson.fromJson(translationBody, Map::class.java) as? Map<*, *>
-                                val translationAyahData = translationData?.get("data") as? Map<*, *>
-                                
-                                // Try both possible structures
-                                var text = translationAyahData?.get("text") as? String ?: ""
-                                
-                                // Try nested edition format
-                                if (text.isEmpty()) {
-                                    val sahihEdition = translationAyahData?.get("en.sahih") as? Map<*, *>
-                                    text = sahihEdition?.get("text") as? String ?: ""
-                                    
-                                    if (text.isEmpty()) {
-                                        val asadEdition = translationAyahData?.get("en.asad") as? Map<*, *>
-                                        text = asadEdition?.get("text") as? String ?: ""
-                                    }
-                                }
-                                
-                                if (text.isNotEmpty()) {
-                                    englishText = text
-                                    Log.d(TAG, "Successfully fetched translation from multi-edition endpoint")
-                                }
-                            }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to fetch translation from multi-edition endpoint: ${e.message}")
-                        }
-                    }
-                }
-                
-                if (englishText.isEmpty()) {
-                    Log.w(TAG, "Could not fetch translation from any source")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error fetching translation: ${e.message}", e)
+            val audioUrl = globalAyahNumber?.takeIf { it > 0 }?.let {
+                "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3"
             }
-            
-            // Extract audio URL from response
-            var audioUrl: String? = null
-            try {
-                val audioData = ayahData["audio"] as? Map<*, *>
-                audioUrl = audioData?.get("audio") as? String
-                
-                // If no audio URL in response, try alternative endpoints
-                if (audioUrl.isNullOrEmpty()) {
-                    Log.d(TAG, "No audio URL in response, trying fallback...")
-                    // Fallback: construct audio URL or fetch from specific ayah endpoint
-                    audioUrl = globalAyahNumber?.takeIf { it > 0 }?.let { "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3" }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not extract audio URL: ${e.message}")
-                // Use fallback
-                audioUrl = globalAyahNumber?.takeIf { it > 0 }?.let { "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3" }
-            }
-            
-            // Get transliteration if available (optional, non-blocking)
-            var transliterationText = ""
-            try {
-                val transliterationUrl = "$BASE_URL/ayah/$surahNumber:$ayahNumber/editions/en.transliteration"
-                val transliterationRequest = Request.Builder()
-                    .url(transliterationUrl)
-                    .get()
-                    .build()
-                
-                val transliterationResponse = okHttpClient.newCall(transliterationRequest).execute()
-                val transliterationBody = transliterationResponse.body?.string()
-                
-                if (transliterationResponse.isSuccessful && transliterationBody != null) {
-                    val transliterationData = gson.fromJson(transliterationBody, Map::class.java) as? Map<*, *>
-                    val transliterationAyahData = transliterationData?.get("data") as? Map<*, *>
-                    transliterationText = transliterationAyahData?.get("text") as? String ?: ""
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not fetch transliteration: ${e.message}")
-                // Transliteration is optional, continue without it
-            }
-            
+
             val verse = QuranVerse(
                 surahNumber = surahNumber,
                 surahName = surahName,
@@ -401,6 +219,24 @@ class QuranService {
         }
     }
     
+    private fun fetchEditionText(surah: Int, ayah: Int, edition: String): String? {
+        return try {
+            val request = Request.Builder()
+                .url("$BASE_URL/ayah/$surah:$ayah/$edition")
+                .get()
+                .build()
+            val response = okHttpClient.newCall(request).execute()
+            val body = response.body?.string()
+            if (!response.isSuccessful || body.isNullOrBlank()) return null
+            val root = gson.fromJson(body, Map::class.java) as? Map<*, *> ?: return null
+            val data = root["data"] as? Map<*, *> ?: return null
+            (data["text"] as? String)?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not load Quran edition $edition: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
     /**
      * Get a specific verse
      */
