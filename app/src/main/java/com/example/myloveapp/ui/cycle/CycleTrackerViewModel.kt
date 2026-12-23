@@ -107,13 +107,16 @@ class CycleTrackerViewModel(
                     return@launch
                 }
 
-                val overlappingCycle = repository.findOverlappingCycle(
+                val newCycle = Cycle(
                     startDate = startDate,
-                    endDate = null
+                    endDate = null,
+                    avgLength = _uiState.value.avgCycleLength
                 )
-                if (overlappingCycle != null) {
+                val insertedId = repository.insertCycleIfNoOverlap(newCycle)
+                if (insertedId == -1L) {
+                    val overlappingCycle = repository.findOverlappingCycle(startDate, null)
                     _uiState.value = _uiState.value.copy(
-                        error = if (overlappingCycle.endDate == null) {
+                        error = if (overlappingCycle?.endDate == null) {
                             "There is already an active period. End it before logging another."
                         } else {
                             "This period overlaps an existing record. Check the dates in History."
@@ -121,13 +124,6 @@ class CycleTrackerViewModel(
                     )
                     return@launch
                 }
-
-                val newCycle = Cycle(
-                    startDate = startDate,
-                    endDate = null,
-                    avgLength = _uiState.value.avgCycleLength
-                )
-                repository.insertCycle(newCycle)
                 loadCurrentCycle()
                 _uiState.value = _uiState.value.copy(
                     successMessage = "Period logged successfully"
@@ -166,6 +162,17 @@ class CycleTrackerViewModel(
                 if (selectedEndDate.isBefore(selectedStartDate)) {
                     _uiState.value = _uiState.value.copy(
                         error = "Period end date cannot be before its start date."
+                    )
+                    return@launch
+                }
+                val overlappingCycle = repository.findOverlappingCycle(
+                    startDate = currentCycle.startDate,
+                    endDate = endDate,
+                    excludeCycleId = currentCycle.id
+                )
+                if (overlappingCycle != null) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "This end date overlaps another period record. Check History."
                     )
                     return@launch
                 }
