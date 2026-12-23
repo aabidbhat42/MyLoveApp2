@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.work.*
 import com.example.myloveapp.models.NotificationPreference
 import com.example.myloveapp.workers.NotificationWorker
+import com.example.myloveapp.workers.PrayerScheduleRefreshWorker
 import java.util.*
 import java.util.concurrent.TimeUnit
 
