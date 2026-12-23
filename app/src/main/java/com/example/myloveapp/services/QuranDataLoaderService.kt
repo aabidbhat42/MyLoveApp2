@@ -355,7 +355,12 @@ class QuranDataLoaderService(private val context: Context) {
                 )
             }
             
-            Log.d(TAG, "Successfully parsed ${surahs.size} surahs with ${surahs.sumOf { it.ayahs.size }} total ayahs")
+            val totalAyahs = surahs.sumOf { it.ayahs.size }
+            if (surahs.size != 114 || totalAyahs != 6236) {
+                Log.e(TAG, "Incomplete Quran payload: " + surahs.size + " surahs, " + totalAyahs + " ayahs")
+                return null
+            }
+            Log.d(TAG, "Validated complete Quran: " + surahs.size + " surahs, " + totalAyahs + " ayahs")
             
             return QuranData(
                 code = code,
