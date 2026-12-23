@@ -51,15 +51,19 @@ jobs:
 
       - name: Run menstrual workflow on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
+          emulator-boot-timeout: 900
           script: ./gradlew --max-workers=2 connectedDebugAndroidTest
 
       - name: Build debug and release APKs
+        if: ${{ always() && !cancelled() }}
         shell: bash
         run: |
           set -o pipefail
