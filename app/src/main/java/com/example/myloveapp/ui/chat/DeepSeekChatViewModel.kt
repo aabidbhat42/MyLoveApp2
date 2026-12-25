@@ -1,9 +1,9 @@
 package com.example.myloveapp.ui.chat
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myloveapp.services.LocalCompanionService
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -18,16 +18,15 @@ data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val apiKeyConfigured: Boolean = true, // Always true now (offline)
+    val apiKeyConfigured: Boolean = true,
     val toastMessage: String? = null
 )
 
 class DeepSeekChatViewModel(
-    // Repository kept for compatibility but no longer required for chat
-    private val repository: com.example.myloveapp.data.repository.DeepSeekRepository? = null
+    context: Context? = null
 ) : ViewModel() {
 
-    private val localCompanion = LocalCompanionService()
+    private val localCompanion = LocalCompanionService(context)
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState
@@ -37,7 +36,7 @@ class DeepSeekChatViewModel(
             apiKeyConfigured = true,
             messages = listOf(
                 ChatMessage(
-                    text = "Assalamu alaikum, my love. I'm here with you, completely offline. How can I help you today? ❤️",
+                    text = "Assalamu alaikum, my love. I'm here with you. I can answer from what I know, and look things up online when needed. How can I help? ❤️",
                     isUser = false
                 )
             )
@@ -56,8 +55,6 @@ class DeepSeekChatViewModel(
 
         viewModelScope.launch {
             try {
-                // Simulate a short thinking delay for natural feel
-                delay(600)
                 val reply = localCompanion.generateResponse(messageText)
                 val aiMessage = ChatMessage(text = reply, isUser = false)
 
@@ -83,7 +80,6 @@ class DeepSeekChatViewModel(
     }
 
     fun refreshApiKeyStatus() {
-        // No-op: always available offline
         _uiState.value = _uiState.value.copy(apiKeyConfigured = true)
     }
 
