@@ -27,10 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.myloveapp.ui.theme.MyLoveAppTheme
-import com.example.myloveapp.data.repository.DeepSeekRepository
 import com.example.myloveapp.ui.chat.DeepSeekChatScreen
 import com.example.myloveapp.ui.chat.DeepSeekChatViewModel
-import com.example.myloveapp.ui.settings.ApiKeySettingsScreen
 import com.example.myloveapp.ui.notifications.NotificationSettingsScreen
 import com.example.myloveapp.ui.notifications.NotificationSettingsViewModel
 import com.example.myloveapp.ui.islam.IslamScreen
@@ -88,8 +86,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent() {
     val context = LocalContext.current
-    val repository = remember { DeepSeekRepository(context) }
-    val viewModel = remember { DeepSeekChatViewModel(repository) }
+    val viewModel = remember { DeepSeekChatViewModel(context) }
     
     // Notification services
     val notificationRepository = remember { NotificationRepository(context) }
@@ -347,13 +344,6 @@ fun AppContent() {
                     modifier = Modifier.padding(innerPadding)
                 )
             }
-            "api_key" -> {
-                ApiKeySettingsScreen(
-                    repository = repository,
-                    onBack = { subScreen = null },
-                    modifier = Modifier.padding(innerPadding)
-                )
-            }
             "quran_list" -> {
                 com.example.myloveapp.ui.quran.SurahListScreen(
                     viewModel = quranViewModel,
@@ -460,7 +450,6 @@ fun AppContent() {
                             com.example.myloveapp.ui.settings.SettingsHubScreen(
                                 onNotificationsClick = { subScreen = "notifications" },
                                 onSleepClick = { subScreen = "sleep" },
-                                onApiKeyClick = { subScreen = "api_key" },
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }

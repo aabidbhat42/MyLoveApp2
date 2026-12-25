@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material3.AlertDialog
@@ -52,7 +51,6 @@ import kotlinx.coroutines.launch
 fun SettingsHubScreen(
     onNotificationsClick: () -> Unit,
     onSleepClick: () -> Unit,
-    onApiKeyClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -146,12 +144,6 @@ fun SettingsHubScreen(
             icon = Icons.Default.NightsStay,
             onClick = onSleepClick
         )
-        SettingsRow(
-            title = "AI connection",
-            description = "Configure the API key used by the optional chat feature",
-            icon = Icons.Default.Key,
-            onClick = onApiKeyClick
-        )
 
         Text("Private data", style = MaterialTheme.typography.titleMedium)
         SettingsRow(
@@ -220,12 +212,12 @@ fun SettingsHubScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Encrypted backups include those records and photos. They do not include your AI API key or notification and location preferences. Keep the backup password separately; it cannot be recovered by the app.",
+                    "Encrypted backups include those records and photos. They do not include notification and location preferences. Keep the backup password separately; it cannot be recovered by the app.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Optional AI chat sends the messages and conversation history you submit to DeepSeek's API. Avoid sharing information you do not want sent to that service.",
+                    "Chat answers on this device. If a question is not covered locally and the phone is online, a short public lookup may be sent. Cycle, mood, and photo records are not included in that lookup.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
