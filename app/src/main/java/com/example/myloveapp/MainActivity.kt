@@ -61,7 +61,6 @@ import com.example.myloveapp.ui.specialdates.SpecialDateCelebrationScreen
 import com.example.myloveapp.ui.navigation.BottomNavigationBar
 import com.example.myloveapp.ui.home.HomeScreen
 import com.example.myloveapp.ui.menstrual.MenstrualCycleScreen
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -81,7 +80,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent() {
     val context = LocalContext.current
-    val viewModel = remember { DeepSeekChatViewModel() }
+    val viewModel = remember { DeepSeekChatViewModel(context) }
 
     // Notification services
     val notificationRepository = remember { NotificationRepository(context) }
@@ -317,7 +316,6 @@ fun AppContent() {
                             modifier = Modifier.padding(innerPadding)
                         )
                         "settings" -> {
-                            // Simple offline settings placeholder
                             Column(
                                 modifier = Modifier.padding(innerPadding).padding(24.dp).fillMaxSize(),
                                 verticalArrangement = Arrangement.Center,
@@ -325,7 +323,7 @@ fun AppContent() {
                             ) {
                                 Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(16.dp))
-                                Text("Chat is now fully offline. No API key needed.")
+                                Text("Chat answers locally and looks things up online when needed.")
                                 Spacer(Modifier.height(24.dp))
                                 Button(onClick = { currentScreen = "home" }) { Text("Back to Home") }
                             }
