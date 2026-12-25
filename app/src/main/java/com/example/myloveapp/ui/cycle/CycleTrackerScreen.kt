@@ -544,7 +544,7 @@ private fun CycleSetupDialog(
                     label = { Text("Usual cycle length (10–90 days)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("setup-cycle-length")
                 )
                 OutlinedTextField(
                     value = bleedingDaysText,
@@ -552,7 +552,7 @@ private fun CycleSetupDialog(
                     label = { Text("Usual period length (1–15 days)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("setup-period-length")
                 )
                 Text("Has the most recent period ended?")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -62,10 +62,8 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onAllNodes(hasText(day) and hasClickAction())[0].performClick()
         compose.onNodeWithText("Choose date").performClick()
 
-        compose.onNodeWithText("Usual cycle length (10–90 days)")
-            .performTextInput("28")
-        compose.onNodeWithText("Usual period length (1–15 days)")
-            .performTextInput("5")
+        compose.onNodeWithTag("setup-cycle-length").performTextInput("28")
+        compose.onNodeWithTag("setup-period-length").performTextInput("5")
         compose.onNodeWithText("Still ongoing").performClick()
         compose.onNodeWithTag("cycle-setup-save").performClick()
         compose.waitUntil(10_000) {
