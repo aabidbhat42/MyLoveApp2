@@ -2,6 +2,7 @@ package com.example.myloveapp.data.dao
 
 import androidx.room.*
 import com.example.myloveapp.data.models.Cycle
+import com.example.myloveapp.services.CycleTrackerService
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -16,19 +17,17 @@ interface CycleDao {
     suspend fun getCycleById(cycleId: Long): Cycle?
     @Query("SELECT * FROM cycles WHERE startDate >= :startDate AND startDate <= :endDate ORDER BY startDate DESC")
     suspend fun getCyclesInRange(startDate: Long, endDate: Long): List<Cycle>
-    @Query("""
-        SELECT * FROM cycles
-        WHERE id != :excludeCycleId
-          AND startDate <= COALESCE(:endDate, 9223372036854775807)
-          AND COALESCE(endDate, 9223372036854775807) >= :startDate
-        ORDER BY startDate DESC
-        LIMIT 1
-    """)
+    @Transaction
     suspend fun findOverlappingCycle(
         startDate: Long,
         endDate: Long?,
         excludeCycleId: Long = 0
-    ): Cycle?
+    ): Cycle? = CycleTrackerService().findOverlappingPeriod(
+        getAllCyclesList(),
+        startDate,
+        endDate,
+        excludeCycleId
+    )
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCycle(cycle: Cycle): Long
 

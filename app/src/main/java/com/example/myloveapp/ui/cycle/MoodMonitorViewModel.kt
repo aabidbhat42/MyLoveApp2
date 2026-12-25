@@ -99,7 +99,7 @@ class MoodMonitorViewModel(
         }
     }
 
-    fun logSymptom(symptomType: SymptomType, intensity: Int) {
+    fun logSymptom(symptomType: SymptomType, intensity: Int, customLabel: String? = null) {
         viewModelScope.launch {
             try {
                 if (intensity !in 1..5) {
@@ -118,7 +118,8 @@ class MoodMonitorViewModel(
                     cycleId = cycle.id,
                     date = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
                     symptomType = symptomType,
-                    intensity = intensity
+                    intensity = intensity,
+                    customLabel = customLabel?.trim()?.takeIf { it.isNotEmpty() }
                 )
                 repository.insertSymptom(symptom)
                 _uiState.value = _uiState.value.copy(successMessage = "Symptom logged successfully", error = null)

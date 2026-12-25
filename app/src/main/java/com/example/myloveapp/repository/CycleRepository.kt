@@ -41,6 +41,12 @@ class CycleRepository(
     suspend fun updateCycle(cycle: Cycle) = cycleDao.updateCycle(cycle)
     
     suspend fun deleteCycle(cycle: Cycle): Boolean = cycleDao.deleteCycle(cycle.id) > 0
+
+    suspend fun deletePeriodRecord(cycleId: Long) {
+        moodDao.deleteMoodsForCycle(cycleId)
+        symptomDao.deleteSymptomsForCycle(cycleId)
+        cycleDao.deleteCycle(cycleId)
+    }
     
     
     // Mood operations

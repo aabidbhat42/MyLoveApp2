@@ -77,5 +77,8 @@ interface MoodDao {
      */
     @Query("DELETE FROM moods")
     suspend fun deleteAllMoods()
+
+    @Query("DELETE FROM moods WHERE cycleId = :cycleId")
+    suspend fun deleteMoodsForCycle(cycleId: Long)
 }
 

@@ -13,6 +13,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import com.example.myloveapp.services.CalendarMark
+import com.example.myloveapp.services.buildCycleInsight
+import com.example.myloveapp.services.estimateOvulation
+import com.example.myloveapp.services.findOverlappingPeriod
+import com.example.myloveapp.services.marksForDate
 
 class CycleTrackerServiceTest {
     private val service = CycleTrackerService()
@@ -180,5 +185,54 @@ class CycleTrackerServiceTest {
         assertEquals(CyclePhase.LUTEAL, getCyclePhase(20, cycleLength = 28, bleedingDays = 5))
         assertEquals(CyclePhase.FOLLICULAR, getCyclePhase(14, cycleLength = 35, bleedingDays = 5))
         assertNull(getCyclePhase(14, cycleLength = null, bleedingDays = 5))
+        assertNull(getCyclePhase(29, cycleLength = 28, bleedingDays = 5))
+    }
+
+    @Test
+    fun fertileWindowIsFiveDaysBeforeEstimatedOvulationAndDoesNotClaimCertainty() {
+        val estimate = service.estimateOvulation(date("2026-03-01"), cycleLength = 28, bleedingDays = 5)!!
+        assertEquals(LocalDate.parse("2026-03-14"), estimate.ovulation)
+        assertEquals(LocalDate.parse("2026-03-09"), estimate.windowStart)
+        assertEquals(estimate.ovulation, estimate.windowEnd)
+    }
+
+    @Test
+    fun anOlderOpenPeriodDoesNotBlockALaterSeparatePeriod() {
+        val olderOpen = cycle(1, "2026-01-01")
+        val later = cycle(2, "2026-01-29", "2026-02-03")
+        assertNull(
+            service.findOverlappingPeriod(
+                cycles = listOf(olderOpen, later),
+                startDate = date("2026-02-26"),
+                endDate = null
+            )
+        )
+        assertNotNull(
+            service.findOverlappingPeriod(
+                cycles = listOf(later),
+                startDate = date("2026-02-02"),
+                endDate = null
+            )
+        )
+    }
+
+    @Test
+    fun wideRecentGapsAreMarkedVariableAndLoggedDaysStayDistinct() {
+        val cycles = listOf(
+            cycle(4, "2026-03-22"),
+            cycle(3, "2026-03-02", "2026-03-06"),
+            cycle(2, "2026-01-21", "2026-01-26"),
+            cycle(1, "2026-01-01", "2026-01-05")
+        )
+        assertTrue(service.cycleVariation(cycles, userBaseline = 28).variesWidely)
+        val logged = service.marksForDate(
+            LocalDate.parse("2026-01-03"),
+            cycles,
+            cycleLength = 28,
+            bleedingDays = 5,
+            today = LocalDate.parse("2026-03-25")
+        )
+        assertTrue(CalendarMark.PERIOD in logged)
+        assertTrue(buildCycleInsight(service, cycles, emptyList(), emptyList(), 28, 5).summary.contains("vary"))
     }
 }

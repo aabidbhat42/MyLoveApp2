@@ -186,6 +186,8 @@ class CycleTrackerService {
     private fun utcDate(timestamp: Long): LocalDate =
         Instant.ofEpochMilli(timestamp).atZone(ZoneOffset.UTC).toLocalDate()
 
+    fun utcCalendarDate(timestamp: Long): LocalDate = utcDate(timestamp)
+
     private companion object {
         const val MIN_VALID_INTERVAL_DAYS = 10
         const val MAX_VALID_INTERVAL_DAYS = 90

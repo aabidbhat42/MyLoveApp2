@@ -10,6 +10,13 @@ import com.example.myloveapp.repository.CycleRepository
 import com.example.myloveapp.services.CycleTrackerService
 import com.example.myloveapp.services.MessageGeneratorService
 import com.example.myloveapp.services.MoodPredictionService
+import com.example.myloveapp.data.models.Symptom
+import com.example.myloveapp.services.CycleCareScheduler
+import com.example.myloveapp.services.CycleInsight
+import com.example.myloveapp.services.FertileEstimate
+import com.example.myloveapp.services.buildCycleInsight
+import com.example.myloveapp.services.estimateOvulation
+import com.example.myloveapp.services.isInPmsWindow
 import com.example.myloveapp.services.datePickerMillisToUtcDateMillis
 import com.example.myloveapp.services.localDateToUtcDateMillis
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,12 +39,19 @@ class CycleTrackerViewModel(
     private val messageGenerator: MessageGeneratorService,
     private val profileRepository: CycleProfileRepository
 ) : ViewModel() {
+    private val careScheduler = CycleCareScheduler(profileRepository.applicationContext())
+    private var latestMoods: List<com.example.myloveapp.data.models.Mood> = emptyList()
+    private var latestSymptoms: List<Symptom> = emptyList()
+    private var lastScheduleKey: String? = null
     private val initialProfile = profileRepository.getProfile()
     private val _uiState = MutableStateFlow(
         CycleTrackerUiState(
             avgCycleLength = initialProfile.typicalCycleLength,
             typicalBleedingDays = initialProfile.typicalBleedingDays,
-            initialSetupComplete = initialProfile.setupComplete
+            initialSetupComplete = initialProfile.setupComplete,
+            remindersEnabled = initialProfile.remindersEnabled,
+            discreetReminders = initialProfile.discreetReminders,
+            pinEnabled = initialProfile.pinEnabled
         )
     )
     val uiState: StateFlow<CycleTrackerUiState> = _uiState.asStateFlow()
@@ -58,7 +72,12 @@ class CycleTrackerViewModel(
         viewModelScope.launch {
             repository.getAllCycles()
                 .combine(repository.getAllMoods()) { cycles, moods -> cycles to moods }
-                .collect { (cycles, moods) ->
+                .combine(repository.getAllSymptoms()) { cycleMoods, symptoms ->
+                    Triple(cycleMoods.first, cycleMoods.second, symptoms)
+                }
+                .collect { (cycles, moods, symptoms) ->
+                    latestMoods = moods
+                    latestSymptoms = symptoms
                     updateFromCycles(cycles)
                     trainModel(cycles, moods)
                 }
@@ -80,24 +99,44 @@ class CycleTrackerViewModel(
         val cycleLength = cycleTrackerService.estimateCycleLength(cycles, profile.typicalCycleLength)
         val currentCycle = cycles.maxByOrNull { it.startDate }
         val actualBleedingDays = currentCycle?.let(cycleTrackerService::getRecordedBleedingDays)
-        val bleedingDays = profile.typicalBleedingDays ?: actualBleedingDays
+        val bleedingDays = actualBleedingDays ?: profile.typicalBleedingDays
+        val fertile = currentCycle?.let {
+            cycleTrackerService.estimateOvulation(it.startDate, cycleLength, bleedingDays)
+        }
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val inPmsWindow = currentCycle?.let {
+            cycleTrackerService.isInPmsWindow(it.startDate, cycleLength, today)
+        } == true
+        val insight = buildCycleInsight(
+            cycleTrackerService,
+            cycles,
+            latestMoods,
+            latestSymptoms,
+            profile.typicalCycleLength,
+            profile.typicalBleedingDays
+        )
 
         _uiState.value = _uiState.value.copy(
             cycles = cycles,
             avgCycleLength = cycleLength,
             typicalBleedingDays = bleedingDays,
-            initialSetupComplete = profile.setupComplete
+            initialSetupComplete = profile.setupComplete,
+            fertile = fertile,
+            inPmsWindow = inPmsWindow,
+            insight = insight,
+            remindersEnabled = profile.remindersEnabled,
+            discreetReminders = profile.discreetReminders,
+            pinEnabled = profile.pinEnabled
         )
         val display = currentCycle?.let {
             cycleTrackerService.getCycleDisplay(it, cycleLength, bleedingDays)
         }
         _currentCycleDisplay.value = display
-        val currentProfile = profileRepository.getProfile()
         _predictedMood.value = display?.let {
             if (it.phase == null) null else moodPredictionService.predictMood(
                 cycleDay = it.currentDay,
                 cycleLength = cycleLength,
-                bleedingDays = currentProfile.typicalBleedingDays ?: bleedingDays
+                bleedingDays = bleedingDays
             )
         }
 
@@ -110,6 +149,81 @@ class CycleTrackerViewModel(
         } else {
             lastMessageCycleDay = null
             _dailyMessage.value = null
+        }
+        val nextPeriod = _currentCycleDisplay.value?.nextPeriodPrediction?.let(cycleTrackerService::utcCalendarDate)
+        val scheduleKey = "${profile.remindersEnabled}|${profile.discreetReminders}|$nextPeriod|$inPmsWindow"
+        if (scheduleKey != lastScheduleKey) {
+            lastScheduleKey = scheduleKey
+            careScheduler.reschedule(
+                enabled = profile.remindersEnabled,
+                discreet = profile.discreetReminders,
+                nextPeriod = nextPeriod,
+                inPmsWindow = inPmsWindow
+            )
+        }
+    }
+
+    fun setReminderPreferences(enabled: Boolean, discreet: Boolean) {
+        profileRepository.setReminders(enabled, discreet)
+        lastScheduleKey = null
+        updateFromCycles(_uiState.value.cycles)
+    }
+
+    fun setCyclePin(pin: String) {
+        if (pin.length !in 4..6 || pin.any { !it.isDigit() }) {
+            _uiState.value = _uiState.value.copy(error = "Use a 4 to 6 digit PIN.")
+            return
+        }
+        profileRepository.setPin(pin)
+        updateFromCycles(_uiState.value.cycles)
+        _uiState.value = _uiState.value.copy(successMessage = "Cycle screen PIN saved on this device.")
+    }
+
+    fun clearCyclePin() {
+        profileRepository.clearPin()
+        updateFromCycles(_uiState.value.cycles)
+    }
+
+    fun checkCyclePin(pin: String): Boolean = profileRepository.checkPin(pin)
+
+    fun deletePeriod(cycle: Cycle) {
+        viewModelScope.launch {
+            try {
+                repository.deletePeriodRecord(cycle.id)
+                _uiState.value = _uiState.value.copy(successMessage = "Period removed from this device.")
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = "Could not remove that period: ${e.message}")
+            }
+        }
+    }
+
+    fun updatePeriod(cycle: Cycle, startDateMillis: Long, endDateMillis: Long?) {
+        viewModelScope.launch {
+            try {
+                val today = LocalDate.now(ZoneId.systemDefault())
+                val startMillis = datePickerMillisToUtcDateMillis(startDateMillis)
+                val start = Instant.ofEpochMilli(startMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                val endMillis = endDateMillis?.let(::datePickerMillisToUtcDateMillis)
+                val end = endMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                if (start.isAfter(today) || (end != null && (end.isBefore(start) || end.isAfter(today)))) {
+                    _uiState.value = _uiState.value.copy(error = "Use a start and end that are not in the future.")
+                    return@launch
+                }
+                val overlap = cycleTrackerService.findOverlappingPeriod(
+                    repository.getAllCyclesList(),
+                    startMillis,
+                    endMillis,
+                    excludeCycleId = cycle.id
+                )
+                if (overlap != null) {
+                    _uiState.value = _uiState.value.copy(error = "Those dates overlap another period.")
+                    return@launch
+                }
+                repository.updateCycle(cycle.copy(startDate = startMillis, endDate = endMillis))
+                _uiState.value = _uiState.value.copy(successMessage = "Period dates updated.")
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = "Could not update that period: ${e.message}")
+            }
         }
     }
 
@@ -342,6 +456,12 @@ data class CycleTrackerUiState(
     val typicalBleedingDays: Int? = null,
     val initialSetupComplete: Boolean = false,
     val mlConfidence: String = "Learning your patterns",
+    val remindersEnabled: Boolean = false,
+    val discreetReminders: Boolean = true,
+    val pinEnabled: Boolean = false,
+    val fertile: FertileEstimate? = null,
+    val inPmsWindow: Boolean = false,
+    val insight: CycleInsight? = null,
     val error: String? = null,
     val successMessage: String? = null
 )

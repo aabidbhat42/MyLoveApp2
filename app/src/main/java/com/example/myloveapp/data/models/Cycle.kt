@@ -51,6 +51,7 @@ fun getCyclePhase(
 ): CyclePhase? {
     if (day < 1 || cycleLength == null || bleedingDays == null) return null
     if (cycleLength !in 10..90 || bleedingDays !in 1..15) return null
+    if (day > cycleLength) return null
     if (day <= bleedingDays) return CyclePhase.MENSTRUAL
 
     val estimatedWindowStart = maxOf(bleedingDays + 1, cycleLength - 15)

@@ -16,10 +16,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.Instant
 import java.time.ZoneOffset
+import com.example.myloveapp.data.models.Cycle
+import com.example.myloveapp.services.CycleInsight
+import com.example.myloveapp.services.FertileEstimate
+import com.example.myloveapp.services.symptomLabel
 import java.time.format.DateTimeFormatter
 import com.example.myloveapp.data.models.CyclePhase
 import com.example.myloveapp.data.models.MoodType
@@ -49,6 +54,8 @@ fun CycleTrackerScreen(
     val cycleSnackbarHostState = remember { SnackbarHostState() }
 
     var selectedTab by remember { mutableStateOf(0) }
+    var cycleUnlocked by remember { mutableStateOf(false) }
+    var pinError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(cycleState.error, cycleState.successMessage) {
         val message = cycleState.error ?: cycleState.successMessage
@@ -95,7 +102,19 @@ fun CycleTrackerScreen(
                 .padding(16.dp)
         ) {
             // Tab selector
-            TabRow(selectedTabIndex = selectedTab) {
+            if (cycleState.pinEnabled && !cycleUnlocked) {
+                CyclePinGate(
+                    error = pinError,
+                    onUnlock = { pin ->
+                        if (cycleViewModel.checkCyclePin(pin)) {
+                            pinError = null
+                            cycleUnlocked = true
+                        } else {
+                            pinError = "PIN did not match."
+                        }
+                    }
+                )
+            } else TabRow(selectedTabIndex = selectedTab) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -113,6 +132,10 @@ fun CycleTrackerScreen(
                 )
             }
             
+            if (cycleState.pinEnabled && !cycleUnlocked) {
+                return@Column
+            }
+
             // Content based on selected tab
             when (selectedTab) {
                 0 -> DashboardTab(
@@ -122,28 +145,46 @@ fun CycleTrackerScreen(
                     mlConfidence = cycleState.mlConfidence,
                     avgCycleLength = cycleState.avgCycleLength,
                     typicalBleedingDays = cycleState.typicalBleedingDays,
+                    cycles = cycleState.cycles,
+                    fertile = cycleState.fertile,
+                    inPmsWindow = cycleState.inPmsWindow,
+                    suggestions = cycleState.insight?.suggestions.orEmpty(),
+                    remindersEnabled = cycleState.remindersEnabled,
+                    discreetReminders = cycleState.discreetReminders,
+                    pinEnabled = cycleState.pinEnabled,
                     requiresInitialSetup = !cycleState.initialSetupComplete,
                     onSetUpTracking = { start, end, cycleLength, bleedingDays ->
                         cycleViewModel.setUpTracking(start, end, cycleLength, bleedingDays)
                     },
                     onLogPeriodStart = { date -> cycleViewModel.logPeriodStart(date) },
-                    onLogPeriodEnd = { date -> cycleViewModel.logPeriodEnd(date) }
+                    onLogPeriodEnd = { date -> cycleViewModel.logPeriodEnd(date) },
+                    onRemindersChange = { enabled, discreet ->
+                        cycleViewModel.setReminderPreferences(enabled, discreet)
+                    },
+                    onSetPin = { cycleViewModel.setCyclePin(it) },
+                    onClearPin = { cycleViewModel.clearCyclePin() }
                 )
                 1 -> LogTab(
                     hasCycle = cycleState.cycles.isNotEmpty(),
+                    inPmsWindow = cycleState.inPmsWindow,
                     onLogMood = { type, notes, sleep, stress ->
                         moodViewModel.logMood(type, notes, sleep, stress)
                     },
-                    onLogSymptom = { type, intensity ->
-                        moodViewModel.logSymptom(type, intensity)
+                    onLogSymptom = { type, intensity, custom ->
+                        moodViewModel.logSymptom(type, intensity, custom)
                     }
                 )
                 2 -> HistoryTab(
                     recentMoods = recentMoods,
                     recentSymptoms = recentSymptoms,
                     cycleHistory = cycleState.cycles,
+                    insight = cycleState.insight,
                     onDeleteMood = { moodViewModel.deleteMood(it) },
-                    onDeleteSymptom = { moodViewModel.deleteSymptom(it) }
+                    onDeleteSymptom = { moodViewModel.deleteSymptom(it) },
+                    onDeletePeriod = { cycleViewModel.deletePeriod(it) },
+                    onUpdatePeriod = { cycle, start, end ->
+                        cycleViewModel.updatePeriod(cycle, start, end)
+                    }
                 )
             }
         }
@@ -164,10 +205,20 @@ fun DashboardTab(
     mlConfidence: String,
     avgCycleLength: Int?,
     typicalBleedingDays: Int?,
+    cycles: List<Cycle>,
+    fertile: FertileEstimate?,
+    inPmsWindow: Boolean,
+    suggestions: List<String>,
+    remindersEnabled: Boolean,
+    discreetReminders: Boolean,
+    pinEnabled: Boolean,
     requiresInitialSetup: Boolean,
     onSetUpTracking: (Long, Long?, Int, Int) -> Unit,
     onLogPeriodStart: (Long) -> Unit,
-    onLogPeriodEnd: (Long) -> Unit
+    onLogPeriodEnd: (Long) -> Unit,
+    onRemindersChange: (Boolean, Boolean) -> Unit,
+    onSetPin: (String) -> Unit,
+    onClearPin: () -> Unit
 ) {
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showEndDatePicker by remember { mutableStateOf(false) }
@@ -217,7 +268,8 @@ fun DashboardTab(
                     onClick = {
                         endDatePickerState.selectedDateMillis?.let(onLogPeriodEnd)
                         showEndDatePicker = false
-                    }
+                    },
+                    modifier = Modifier.testTag("period-end-confirm")
                 ) { Text("Save end date") }
             },
             dismissButton = {
@@ -322,6 +374,26 @@ fun DashboardTab(
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
+                        fertile?.let { estimate ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "Estimated ovulation: ${estimate.ovulation.format(DateTimeFormatter.ofPattern("MMM dd"))}",
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                "Estimated fertile window: ${estimate.windowStart.format(DateTimeFormatter.ofPattern("MMM dd"))} – ${estimate.windowEnd.format(DateTimeFormatter.ofPattern("MMM dd"))}. A calendar cannot confirm ovulation.",
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
+                        }
+                        if (inPmsWindow) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "You are in the estimated week before a period. Logging mood and body changes here is the PMS record.",
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
+                        }
                     } else {
                         Text(
                             "Log your most recent period to begin tracking.",
@@ -394,6 +466,36 @@ fun DashboardTab(
                     }
                 }
             }
+        }
+
+        item {
+            CycleMonthCalendar(
+                cycles = cycles,
+                cycleLength = avgCycleLength,
+                bleedingDays = typicalBleedingDays
+            )
+        }
+
+        if (suggestions.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Care notes", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        suggestions.forEach { note -> Text(note, fontSize = 13.sp) }
+                    }
+                }
+            }
+        }
+
+        item {
+            CycleReminderCard(
+                remindersEnabled = remindersEnabled,
+                discreetReminders = discreetReminders,
+                pinEnabled = pinEnabled,
+                onRemindersChange = onRemindersChange,
+                onSetPin = onSetPin,
+                onClearPin = onClearPin
+            )
         }
     }
 }
@@ -524,14 +626,16 @@ private fun CycleSetupDialog(
 @Composable
 fun LogTab(
     hasCycle: Boolean,
+    inPmsWindow: Boolean,
     onLogMood: (MoodType, String, Float?, Int?) -> Unit,
-    onLogSymptom: (SymptomType, Int) -> Unit
+    onLogSymptom: (SymptomType, Int, String?) -> Unit
 ) {
     var selectedMood by remember { mutableStateOf<MoodType?>(null) }
     var notes by remember { mutableStateOf("") }
     var sleepHours by remember { mutableStateOf("") }
     var stressLevel by remember { mutableStateOf("") }
     var selectedSymptom by remember { mutableStateOf<SymptomType?>(null) }
+    var customSymptom by remember { mutableStateOf("") }
     var intensity by remember { mutableStateOf(3) }
     val parsedSleepHours = sleepHours.replace(',', '.').toFloatOrNull()
     val parsedStressLevel = stressLevel.toIntOrNull()
@@ -549,6 +653,15 @@ fun LogTab(
                 Text(
                     "Set up tracking or record a period start before logging mood and symptoms.",
                     color = Color.Gray
+                )
+            }
+        }
+        if (inPmsWindow) {
+            item {
+                Text(
+                    "Estimated PMS window. Symptoms you log today are included in the pre-period record.",
+                    color = Color.Gray,
+                    fontSize = 13.sp
                 )
             }
         }
@@ -657,7 +770,7 @@ fun LogTab(
         item {
             Text("Select Symptom:", fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            SymptomType.entries.chunked(3).forEach { symptomRow ->
+            SymptomType.entries.chunked(2).forEach { symptomRow ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -676,6 +789,15 @@ fun LogTab(
         }
         
         item {
+            if (selectedSymptom == SymptomType.OTHER) {
+                OutlinedTextField(
+                    value = customSymptom,
+                    onValueChange = { customSymptom = it.take(40) },
+                    label = { Text("Name this symptom") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             Text("Intensity: $intensity", fontSize = 14.sp)
             Slider(
                 value = intensity.toFloat(),
@@ -689,8 +811,9 @@ fun LogTab(
             Button(
                 onClick = {
                     selectedSymptom?.let { symptom ->
-                        onLogSymptom(symptom, intensity)
+                        onLogSymptom(symptom, intensity, customSymptom)
                         selectedSymptom = null
+                        customSymptom = ""
                         intensity = 3
                     }
                 },
@@ -710,14 +833,48 @@ fun LogTab(
 fun HistoryTab(
     recentMoods: List<com.example.myloveapp.data.models.Mood>,
     recentSymptoms: List<com.example.myloveapp.data.models.Symptom>,
-    cycleHistory: List<com.example.myloveapp.data.models.Cycle>,
+    cycleHistory: List<Cycle>,
+    insight: CycleInsight?,
     onDeleteMood: (com.example.myloveapp.data.models.Mood) -> Unit,
-    onDeleteSymptom: (com.example.myloveapp.data.models.Symptom) -> Unit
+    onDeleteSymptom: (com.example.myloveapp.data.models.Symptom) -> Unit,
+    onDeletePeriod: (Cycle) -> Unit,
+    onUpdatePeriod: (Cycle, Long, Long?) -> Unit
 ) {
+    var editingPeriod by remember { mutableStateOf<Cycle?>(null) }
+    var periodPendingRemoval by remember { mutableStateOf<Cycle?>(null) }
+    editingPeriod?.let { cycle ->
+        PeriodEditDialog(
+            cycle = cycle,
+            onDismiss = { editingPeriod = null },
+            onSave = { start, end ->
+                onUpdatePeriod(cycle, start, end)
+                editingPeriod = null
+            }
+        )
+    }
+    periodPendingRemoval?.let { cycle ->
+        AlertDialog(
+            onDismissRequest = { periodPendingRemoval = null },
+            title = { Text("Remove this period?") },
+            text = { Text("This also removes mood and symptom logs saved on that period. It stays on this device until you confirm.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePeriod(cycle)
+                    periodPendingRemoval = null
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { periodPendingRemoval = null }) { Text("Cancel") }
+            }
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            insight?.let { CycleInsightCard(it) }
+        }
         item {
             Text("Recent Moods", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
@@ -787,7 +944,7 @@ fun HistoryTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = symptom.symptomType.displayName,
+                            text = symptomLabel(symptom),
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
@@ -876,9 +1033,17 @@ fun HistoryTab(
                                 Text(text = "Notes: $notes", fontSize = 13.sp)
                             }
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { editingPeriod = cycle }) { Text("Correct dates") }
+                            TextButton(onClick = { periodPendingRemoval = cycle }) { Text("Remove") }
+                        }
                     }
                 }
             }
+        }
+
+        item {
+            CycleEducationCard()
         }
     }
 }
@@ -894,5 +1059,135 @@ private fun formatPickerDate(timestamp: Long): String {
 private fun formatDate(timestamp: Long): String {
     val date = Instant.ofEpochMilli(timestamp).atZone(ZoneOffset.UTC).toLocalDate()
     return date.format(DateTimeFormatter.ofPattern("MMM dd, yyyy", java.util.Locale.getDefault()))
+}
+
+@Composable
+private fun CycleReminderCard(
+    remindersEnabled: Boolean,
+    discreetReminders: Boolean,
+    pinEnabled: Boolean,
+    onRemindersChange: (Boolean, Boolean) -> Unit,
+    onSetPin: (String) -> Unit,
+    onClearPin: () -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Privacy and reminders", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(
+                "Records stay in this app's private storage. Reminders are optional.",
+                fontSize = 13.sp,
+                color = Color.Gray
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Period and log reminders", modifier = Modifier.weight(1f))
+                Switch(checked = remindersEnabled, onCheckedChange = { onRemindersChange(it, discreetReminders) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Discreet notification text", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = discreetReminders,
+                    onCheckedChange = { onRemindersChange(remindersEnabled, it) },
+                    enabled = remindersEnabled
+                )
+            }
+            OutlinedTextField(
+                value = pin,
+                onValueChange = { pin = it.filter(Char::isDigit).take(6) },
+                label = { Text(if (pinEnabled) "Replace PIN" else "Set a 4–6 digit PIN") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onSetPin(pin); pin = "" }, enabled = pin.length >= 4) { Text("Save PIN") }
+                if (pinEnabled) {
+                    TextButton(onClick = onClearPin) { Text("Remove PIN") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CyclePinGate(error: String?, onUnlock: (String) -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Cycle tracker is locked on this device", fontWeight = FontWeight.SemiBold)
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedTextField(
+            value = pin,
+            onValueChange = { pin = it.filter(Char::isDigit).take(6) },
+            label = { Text("PIN") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            visualTransformation = PasswordVisualTransformation(),
+            isError = error != null
+        )
+        if (error != null) {
+            Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(onClick = { onUnlock(pin) }, enabled = pin.length >= 4) { Text("Unlock") }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PeriodEditDialog(
+    cycle: Cycle,
+    onDismiss: () -> Unit,
+    onSave: (Long, Long?) -> Unit
+) {
+    val startState = rememberDatePickerState(initialSelectedDateMillis = cycle.startDate)
+    val endState = rememberDatePickerState(initialSelectedDateMillis = cycle.endDate ?: cycle.startDate)
+    var ended by remember { mutableStateOf(cycle.endDate != null) }
+    var showStart by remember { mutableStateOf(false) }
+    var showEnd by remember { mutableStateOf(false) }
+    if (showStart) {
+        DatePickerDialog(
+            onDismissRequest = { showStart = false },
+            confirmButton = { TextButton(onClick = { showStart = false }) { Text("OK") } }
+        ) { DatePicker(state = startState) }
+    }
+    if (showEnd) {
+        DatePickerDialog(
+            onDismissRequest = { showEnd = false },
+            confirmButton = { TextButton(onClick = { showEnd = false }) { Text("OK") } }
+        ) { DatePicker(state = endState) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Correct period dates") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { showStart = true }) {
+                    Text("Start: ${startState.selectedDateMillis?.let(::formatDate) ?: "Choose"}")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Period has ended", modifier = Modifier.weight(1f))
+                    Switch(checked = ended, onCheckedChange = { ended = it })
+                }
+                if (ended) {
+                    TextButton(onClick = { showEnd = true }) {
+                        Text("End: ${endState.selectedDateMillis?.let(::formatDate) ?: "Choose"}")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = startState.selectedDateMillis != null && (!ended || endState.selectedDateMillis != null),
+                onClick = {
+                    val start = startState.selectedDateMillis ?: return@TextButton
+                    onSave(start, if (ended) endState.selectedDateMillis else null)
+                }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 

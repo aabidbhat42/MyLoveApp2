@@ -68,5 +68,8 @@ interface SymptomDao {
      */
     @Query("DELETE FROM symptoms")
     suspend fun deleteAllSymptoms()
+
+    @Query("DELETE FROM symptoms WHERE cycleId = :cycleId")
+    suspend fun deleteSymptomsForCycle(cycleId: Long)
 }
 
