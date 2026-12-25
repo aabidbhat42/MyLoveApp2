@@ -60,7 +60,9 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-boot-timeout: 900
-          script: ./gradlew --max-workers=2 connectedDebugAndroidTest
+          script: |
+            adb shell cmd alarm set-timezone UTC
+            ./gradlew --max-workers=2 connectedDebugAndroidTest
 
       - name: Build debug and release APKs
         if: ${{ always() && !cancelled() }}

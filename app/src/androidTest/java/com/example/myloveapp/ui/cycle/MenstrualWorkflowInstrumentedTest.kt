@@ -1,14 +1,16 @@
 package com.example.myloveapp.ui.cycle
 
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
@@ -45,14 +47,20 @@ class MenstrualWorkflowInstrumentedTest {
 
     @Test
     fun setupLogFinishRestartAndDeleteMenstrualRecords() {
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(hasText("Get Started")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Get Started").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Mood")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Mood").performClick()
         compose.onNodeWithText("Set up tracking").performScrollTo().performClick()
 
         compose.onNodeWithText("Choose period start date").performClick()
         val day = LocalDate.now().dayOfMonth.toString()
         compose.onAllNodes(hasText(day) and hasClickAction())[0].performClick()
-        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithText("Choose date").performClick()
 
         compose.onNodeWithText("Usual cycle length (10–90 days)")
             .performTextInput("28")
@@ -70,7 +78,9 @@ class MenstrualWorkflowInstrumentedTest {
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("Mood logged successfully")).fetchSemanticsNodes().isNotEmpty()
         }
+        scrollTo("Cramps", "Log Mood")
         compose.onNodeWithText("Cramps").performClick()
+        scrollToTag("log-symptom-submit", "Log Mood")
         compose.onNodeWithTag("log-symptom-submit").performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("Symptom logged successfully")).fetchSemanticsNodes().isNotEmpty()
@@ -81,9 +91,9 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithTag("period-end-confirm").performClick()
 
         compose.onNodeWithText("History").performClick()
-        waitForText("Happy")
-        waitForText("Cramps")
-        waitForText("Period ended:")
+        waitForText("Happy", "Recent Moods")
+        waitForText("Cramps", "Recent Moods")
+        waitForText("Period ended:", "Recent Moods")
 
         val context = compose.activity
         val todayStamp = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -112,16 +122,24 @@ class MenstrualWorkflowInstrumentedTest {
         reopened.close()
 
         compose.activityRule.scenario.recreate()
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(hasText("Get Started")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Get Started").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Mood")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Mood").performClick()
         compose.onNodeWithText("History").performClick()
-        waitForText("Happy")
-        waitForText("Cramps")
+        waitForText("Happy", "Recent Moods")
+        waitForText("Cramps", "Recent Moods")
 
+        scrollTo("Delete", "Recent Moods")
         compose.onAllNodes(hasText("Delete"))[0].performClick()
-        waitForText("No moods logged yet.")
+        waitForText("No moods logged yet.", "Recent Symptoms")
+        scrollTo("Delete", "Recent Symptoms")
         compose.onAllNodes(hasText("Delete"))[0].performClick()
-        waitForText("No symptoms logged yet.")
+        waitForText("No symptoms logged yet.", "Recent Symptoms")
 
         val finalHandle = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
             .build()
@@ -133,8 +151,25 @@ class MenstrualWorkflowInstrumentedTest {
         finalHandle.close()
     }
 
-    private fun waitForText(text: String) {
+    private fun scrollTo(text: String, anchor: String) {
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(anchor)))
+            .performScrollToNode(hasText(text, substring = true))
+    }
+
+    private fun scrollToTag(tag: String, anchor: String) {
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(anchor)))
+            .performScrollToNode(hasTestTag(tag))
+    }
+
+    private fun waitForText(text: String, anchor: String) {
         compose.waitUntil(10_000) {
+            if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()) {
+                try {
+                    scrollTo(text, anchor)
+                } catch (_: Throwable) {
+                    // The row may not be composed until the database write reaches the screen.
+                }
+            }
             compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
     }
