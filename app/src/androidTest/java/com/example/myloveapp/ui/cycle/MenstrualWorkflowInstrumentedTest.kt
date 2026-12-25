@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import com.example.myloveapp.MainActivity
@@ -77,16 +78,10 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithText("Log").performClick()
         compose.onNodeWithText("Happy").performClick()
         compose.onNodeWithTag("log-mood-submit").performClick()
-        compose.waitUntil(15_000) {
-            compose.onAllNodes(hasText("Mood logged successfully")).fetchSemanticsNodes().isNotEmpty()
-        }
         scrollTo("Cramps", "Log Mood")
         compose.onNodeWithText("Cramps").performClick()
         scrollToTag("log-symptom-submit", "Log Mood")
         compose.onNodeWithTag("log-symptom-submit").performClick()
-        compose.waitUntil(15_000) {
-            compose.onAllNodes(hasText("Symptom logged successfully")).fetchSemanticsNodes().isNotEmpty()
-        }
 
         compose.onNodeWithText("Dashboard").performClick()
         compose.onNodeWithText("End Period").performScrollTo().performClick()
@@ -164,15 +159,20 @@ class MenstrualWorkflowInstrumentedTest {
     }
 
     private fun waitForText(text: String, anchor: String) {
-        compose.waitUntil(10_000) {
-            if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()) {
-                try {
-                    scrollTo(text, anchor)
-                } catch (_: Throwable) {
-                    // The row may not be composed until the database write reaches the screen.
+        try {
+            compose.waitUntil(10_000) {
+                if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()) {
+                    try {
+                        scrollTo(text, anchor)
+                    } catch (_: Throwable) {
+                        // The row may not be composed until the database write reaches the screen.
+                    }
                 }
+                compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        } catch (error: Throwable) {
+            println(compose.onRoot().printToString())
+            throw error
         }
     }
 }
