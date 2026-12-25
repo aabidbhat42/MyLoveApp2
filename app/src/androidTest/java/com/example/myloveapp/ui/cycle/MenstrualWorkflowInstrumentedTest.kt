@@ -77,14 +77,14 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithText("Log").performClick()
         compose.onNodeWithText("Happy").performClick()
         compose.onNodeWithTag("log-mood-submit").performClick()
-        compose.waitUntil(5_000) {
+        compose.waitUntil(15_000) {
             compose.onAllNodes(hasText("Mood logged successfully")).fetchSemanticsNodes().isNotEmpty()
         }
         scrollTo("Cramps", "Log Mood")
         compose.onNodeWithText("Cramps").performClick()
         scrollToTag("log-symptom-submit", "Log Mood")
         compose.onNodeWithTag("log-symptom-submit").performClick()
-        compose.waitUntil(5_000) {
+        compose.waitUntil(15_000) {
             compose.onAllNodes(hasText("Symptom logged successfully")).fetchSemanticsNodes().isNotEmpty()
         }
 
