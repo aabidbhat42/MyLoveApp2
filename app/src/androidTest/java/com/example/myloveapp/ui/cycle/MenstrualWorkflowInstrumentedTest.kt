@@ -23,6 +23,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.junit.Assert.assertEquals
 
 @RunWith(AndroidJUnit4::class)
@@ -58,8 +60,10 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithText("Set up tracking").performScrollTo().performClick()
 
         compose.onNodeWithText("Choose period start date").performClick()
-        val day = LocalDate.now().dayOfMonth.toString()
-        compose.onAllNodes(hasText(day) and hasClickAction())[0].performClick()
+        val today = LocalDate.now()
+        // Material3 merges each day into one button whose text is the full date, not the numeral.
+        val dayLabel = today.format(DateTimeFormatter.ofPattern("MMMM d,", Locale.US))
+        compose.onAllNodes(hasText(dayLabel, substring = true) and hasClickAction())[0].performClick()
         compose.onNodeWithText("Choose date").performClick()
 
         compose.onNodeWithTag("setup-cycle-length").performTextInput("28")

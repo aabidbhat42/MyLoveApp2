@@ -19,43 +19,45 @@ class CycleRecordPersistenceTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun customSymptomAndSpottingSurviveClosingTheDatabase() = runBlocking {
-        context.deleteDatabase(DATABASE_NAME)
-        val first = open()
-        val cycleId = first.cycleDao().insertCycle(
-            Cycle(startDate = 1_767_225_600_000L, endDate = 1_767_484_800_000L, avgLength = 28)
-        )
-        first.moodDao().insertMood(
-            Mood(cycleId = cycleId, date = 1_767_225_600_000L, moodType = MoodType.ANXIOUS, notes = "kept")
-        )
-        first.symptomDao().insertSymptom(
-            Symptom(
-                cycleId = cycleId,
-                date = 1_767_225_600_000L,
-                symptomType = SymptomType.SPOTTING,
-                intensity = 1
+    fun customSymptomAndSpottingSurviveClosingTheDatabase() {
+        runBlocking {
+            context.deleteDatabase(DATABASE_NAME)
+            val first = open()
+            val cycleId = first.cycleDao().insertCycle(
+                Cycle(startDate = 1_767_225_600_000L, endDate = 1_767_484_800_000L, avgLength = 28)
             )
-        )
-        first.symptomDao().insertSymptom(
-            Symptom(
-                cycleId = cycleId,
-                date = 1_767_312_000_000L,
-                symptomType = SymptomType.OTHER,
-                intensity = 2,
-                customLabel = "jaw pain"
+            first.moodDao().insertMood(
+                Mood(cycleId = cycleId, date = 1_767_225_600_000L, moodType = MoodType.ANXIOUS, notes = "kept")
             )
-        )
-        first.close()
+            first.symptomDao().insertSymptom(
+                Symptom(
+                    cycleId = cycleId,
+                    date = 1_767_225_600_000L,
+                    symptomType = SymptomType.SPOTTING,
+                    intensity = 1
+                )
+            )
+            first.symptomDao().insertSymptom(
+                Symptom(
+                    cycleId = cycleId,
+                    date = 1_767_312_000_000L,
+                    symptomType = SymptomType.OTHER,
+                    intensity = 2,
+                    customLabel = "jaw pain"
+                )
+            )
+            first.close()
 
-        val reopened = open()
-        val symptoms = reopened.symptomDao().getAllSymptomsForBackup()
-        val custom = symptoms.first { it.symptomType == SymptomType.OTHER }
-        assertEquals("jaw pain", custom.customLabel)
-        assertEquals(SymptomType.SPOTTING, symptoms.first { it.customLabel == null }.symptomType)
-        assertEquals(MoodType.ANXIOUS, reopened.moodDao().getAllMoodsForTraining().single().moodType)
-        assertEquals(1, reopened.cycleDao().getAllCyclesList().size)
-        reopened.close()
-        context.deleteDatabase(DATABASE_NAME)
+            val reopened = open()
+            val symptoms = reopened.symptomDao().getAllSymptomsForBackup()
+            val custom = symptoms.first { it.symptomType == SymptomType.OTHER }
+            assertEquals("jaw pain", custom.customLabel)
+            assertEquals(SymptomType.SPOTTING, symptoms.first { it.customLabel == null }.symptomType)
+            assertEquals(MoodType.ANXIOUS, reopened.moodDao().getAllMoodsForTraining().single().moodType)
+            assertEquals(1, reopened.cycleDao().getAllCyclesList().size)
+            reopened.close()
+            context.deleteDatabase(DATABASE_NAME)
+        }
     }
 
     private fun open(): CycleDatabase =
