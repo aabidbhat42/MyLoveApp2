@@ -151,7 +151,8 @@ class CycleTrackerViewModel(
             _dailyMessage.value = null
         }
         val nextPeriod = _currentCycleDisplay.value?.nextPeriodPrediction?.let(cycleTrackerService::utcCalendarDate)
-        val scheduleKey = "${profile.remindersEnabled}|${profile.discreetReminders}|$nextPeriod|$inPmsWindow"
+        val allowed = careScheduler.notificationsAllowed()
+        val scheduleKey = "${profile.remindersEnabled}|${profile.discreetReminders}|$nextPeriod|$inPmsWindow|$allowed"
         if (scheduleKey != lastScheduleKey) {
             lastScheduleKey = scheduleKey
             careScheduler.reschedule(
@@ -176,7 +177,9 @@ class CycleTrackerViewModel(
         }
         profileRepository.setPin(pin)
         updateFromCycles(_uiState.value.cycles)
-        _uiState.value = _uiState.value.copy(successMessage = "Cycle screen PIN saved on this device.")
+        _uiState.value = _uiState.value.copy(
+            successMessage = "PIN saved. It only locks these screens and does not encrypt your records."
+        )
     }
 
     fun clearCyclePin() {
@@ -184,7 +187,10 @@ class CycleTrackerViewModel(
         updateFromCycles(_uiState.value.cycles)
     }
 
-    fun checkCyclePin(pin: String): Boolean = profileRepository.checkPin(pin)
+    fun unlockCycle(pin: String): String? {
+        val status = profileRepository.checkPin(pin)
+        return status.message
+    }
 
     fun deletePeriod(cycle: Cycle) {
         viewModelScope.launch {

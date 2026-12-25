@@ -1,77 +1,95 @@
 package com.example.myloveapp.services
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.example.myloveapp.data.database.CycleDatabase
+import com.example.myloveapp.repository.CycleProfileRepository
 import com.example.myloveapp.workers.NotificationWorker
+import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /** Local reminders for an upcoming estimate and a daily log. Text can stay discreet. */
 class CycleCareScheduler(context: Context) {
-    private val workManager = WorkManager.getInstance(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val workManager = WorkManager.getInstance(appContext)
+
+    fun notificationsAllowed(): Boolean =
+        NotificationManagerCompat.from(appContext).areNotificationsEnabled()
 
     fun reschedule(
         enabled: Boolean,
         discreet: Boolean,
         nextPeriod: LocalDate?,
-        inPmsWindow: Boolean
+        inPmsWindow: Boolean,
+        now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())
     ) {
-        workManager.cancelUniqueWork(PERIOD_WORK)
-        workManager.cancelUniqueWork(LOG_WORK)
-        if (!enabled) return
-
-        val zone = ZoneId.systemDefault()
-        val now = java.time.ZonedDateTime.now(zone)
-        val logAt = now.toLocalDate().atTime(20, 0).atZone(zone).let { candidate ->
-            if (candidate.isAfter(now)) candidate else candidate.plusDays(1)
-        }
-        enqueue(
-            LOG_WORK,
-            java.time.Duration.between(now, logAt).toMillis(),
-            title = if (discreet) "Reminder" else "Cycle log",
-            message = if (discreet) {
-                "Open the app when you have a private moment."
-            } else {
-                "A short log today keeps your cycle history useful."
-            }
-        )
-
-        val upcoming = nextPeriod?.minusDays(1)
-        if (upcoming != null && !upcoming.isBefore(now.toLocalDate())) {
-            val at = upcoming.atTime(9, 0).atZone(zone)
-            val delay = java.time.Duration.between(now, at).toMillis()
-            if (delay > 0) {
-                enqueue(
-                    PERIOD_WORK,
-                    delay,
-                    title = if (discreet) "Reminder" else "Cycle estimate",
-                    message = if (discreet) {
-                        "You have a private reminder waiting in the app."
-                    } else if (inPmsWindow) {
-                        "The days before a period are a common time to notice changes. This is an estimate, not a diagnosis."
-                    } else {
-                        "Your estimated period is tomorrow. Timing can vary."
-                    }
+        workManager.cancelUniqueWork(CYCLE_PERIOD_REMINDER)
+        workManager.cancelUniqueWork(CYCLE_LOG_REMINDER)
+        planCycleReminders(
+            now = now,
+            enabled = enabled,
+            discreet = discreet,
+            notificationsAllowed = notificationsAllowed(),
+            nextPeriod = nextPeriod,
+            inPmsWindow = inPmsWindow
+        ).forEach { reminder ->
+            val request = OneTimeWorkRequestBuilder<NotificationWorker>()
+                .setInitialDelay(reminder.delayMillis, TimeUnit.MILLISECONDS)
+                .setInputData(
+                    workDataOf(
+                        "title" to reminder.title,
+                        "message" to reminder.message,
+                        "preference_id" to reminder.workName
+                    )
                 )
-            }
+                .addTag(reminder.workName)
+                .build()
+            workManager.enqueueUniqueWork(reminder.workName, ExistingWorkPolicy.REPLACE, request)
         }
     }
 
-    private fun enqueue(name: String, delayMillis: Long, title: String, message: String) {
-        val request = OneTimeWorkRequestBuilder<NotificationWorker>()
-            .setInitialDelay(delayMillis.coerceAtLeast(0), TimeUnit.MILLISECONDS)
-            .setInputData(workDataOf("title" to title, "message" to message, "preference_id" to name))
-            .addTag(name)
-            .build()
-        workManager.enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, request)
+    fun refreshFromStoredRecords() {
+        val profile = CycleProfileRepository(appContext).getProfile()
+        val cycles = runBlocking { CycleDatabase.getDatabase(appContext).cycleDao().getAllCyclesList() }
+        val service = CycleTrackerService()
+        val length = service.estimateCycleLength(cycles, profile.typicalCycleLength)
+        val current = cycles.maxByOrNull { it.startDate }
+        val next = current?.let { service.predictNextPeriod(it, length) }?.let(service::utcCalendarDate)
+        val inPmsWindow = current?.let {
+            service.isInPmsWindow(it.startDate, length, LocalDate.now(ZoneId.systemDefault()))
+        } == true
+        reschedule(profile.remindersEnabled, profile.discreetReminders, next, inPmsWindow)
     }
 
-    private companion object {
-        const val PERIOD_WORK = "cycle_period_reminder"
-        const val LOG_WORK = "cycle_log_reminder"
+    /** Queues the next evening log without replacing the reminder that is currently running. */
+    fun scheduleFollowingLogReminder() {
+        val profile = CycleProfileRepository(appContext).getProfile()
+        val next = planCycleReminders(
+            now = ZonedDateTime.now(ZoneId.systemDefault()),
+            enabled = profile.remindersEnabled,
+            discreet = profile.discreetReminders,
+            notificationsAllowed = notificationsAllowed(),
+            nextPeriod = null,
+            inPmsWindow = false
+        ).singleOrNull() ?: return
+        val request = OneTimeWorkRequestBuilder<NotificationWorker>()
+            .setInitialDelay(next.delayMillis, TimeUnit.MILLISECONDS)
+            .setInputData(
+                workDataOf(
+                    "title" to next.title,
+                    "message" to next.message,
+                    "preference_id" to next.workName
+                )
+            )
+            .addTag(next.workName)
+            .build()
+        workManager.enqueueUniqueWork(next.workName, ExistingWorkPolicy.APPEND, request)
     }
 }

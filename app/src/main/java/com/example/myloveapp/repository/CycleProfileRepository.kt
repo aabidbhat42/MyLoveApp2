@@ -1,5 +1,6 @@
 import android.content.Context
-import java.security.MessageDigest
+import com.example.myloveapp.services.CyclePinGuard
+import com.example.myloveapp.services.PinStatus
 
 data class CycleTrackingProfile(
     val typicalCycleLength: Int?,
@@ -10,8 +11,11 @@ data class CycleTrackingProfile(
     val pinEnabled: Boolean
 )
 
-/** Stores the user's cycle baseline in private app preferences. */
-class CycleProfileRepository(context: Context) {
+/** Stores the user's cycle baseline in private app preferences. The PIN does not encrypt those records. */
+class CycleProfileRepository(
+    context: Context,
+    private val pinGuard: CyclePinGuard = CyclePinGuard()
+) {
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences(
         "cycle_tracking_profile",
@@ -29,7 +33,7 @@ class CycleProfileRepository(context: Context) {
             setupComplete = preferences.getBoolean(KEY_SETUP_COMPLETE, false),
             remindersEnabled = preferences.getBoolean(KEY_REMINDERS, false),
             discreetReminders = preferences.getBoolean(KEY_DISCREET, true),
-            pinEnabled = preferences.getString(KEY_PIN, null) != null
+            pinEnabled = storedPinRecord() != null
         )
     }
 
@@ -51,23 +55,40 @@ class CycleProfileRepository(context: Context) {
     }
 
     fun setPin(pin: String) {
-        require(pin.length in 4..6 && pin.all { it.isDigit() })
-        preferences.edit().putString(KEY_PIN, sha256(pin)).apply()
+        preferences.edit()
+            .putString(KEY_PIN, pinGuard.createRecord(pin))
+            .putInt(KEY_PIN_FAILURES, 0)
+            .putLong(KEY_PIN_LOCKED_UNTIL, 0L)
+            .apply()
     }
 
     fun clearPin() {
-        preferences.edit().remove(KEY_PIN).apply()
+        preferences.edit()
+            .remove(KEY_PIN)
+            .remove(LEGACY_PIN)
+            .remove(KEY_PIN_FAILURES)
+            .remove(KEY_PIN_LOCKED_UNTIL)
+            .apply()
     }
 
-    fun checkPin(pin: String): Boolean {
-        val stored = preferences.getString(KEY_PIN, null) ?: return false
-        return stored == sha256(pin)
+    fun checkPin(pin: String): PinStatus {
+        val status = pinGuard.verify(
+            pin = pin,
+            record = storedPinRecord(),
+            failures = preferences.getInt(KEY_PIN_FAILURES, 0),
+            lockedUntilEpochMillis = preferences.getLong(KEY_PIN_LOCKED_UNTIL, 0L)
+        )
+        val editor = preferences.edit()
+            .putInt(KEY_PIN_FAILURES, status.failures)
+            .putLong(KEY_PIN_LOCKED_UNTIL, status.lockedUntilEpochMillis)
+            .remove(LEGACY_PIN)
+        if (status.record != null) editor.putString(KEY_PIN, status.record)
+        editor.apply()
+        return status
     }
 
-    private fun sha256(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    private fun storedPinRecord(): String? =
+        preferences.getString(KEY_PIN, null) ?: preferences.getString(LEGACY_PIN, null)
 
     private companion object {
         const val KEY_CYCLE_LENGTH = "typical_cycle_length"
@@ -75,6 +96,9 @@ class CycleProfileRepository(context: Context) {
         const val KEY_SETUP_COMPLETE = "setup_complete"
         const val KEY_REMINDERS = "cycle_reminders_enabled"
         const val KEY_DISCREET = "cycle_reminders_discreet"
-        const val KEY_PIN = "cycle_pin_sha256"
+        const val KEY_PIN = "cycle_pin_record"
+        const val LEGACY_PIN = "cycle_pin_sha256"
+        const val KEY_PIN_FAILURES = "cycle_pin_failures"
+        const val KEY_PIN_LOCKED_UNTIL = "cycle_pin_locked_until"
     }
 }

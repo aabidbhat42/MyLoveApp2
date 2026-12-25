@@ -17,7 +17,11 @@ import com.example.myloveapp.services.CalendarMark
 import com.example.myloveapp.services.buildCycleInsight
 import com.example.myloveapp.services.estimateOvulation
 import com.example.myloveapp.services.findOverlappingPeriod
-import com.example.myloveapp.services.marksForDate
+import com.example.myloveapp.data.models.Mood
+import com.example.myloveapp.data.models.MoodType
+import com.example.myloveapp.data.models.Symptom
+import com.example.myloveapp.data.models.SymptomType
+import com.example.myloveapp.services.isInPmsWindow
 
 class CycleTrackerServiceTest {
     private val service = CycleTrackerService()
@@ -207,6 +211,21 @@ class CycleTrackerServiceTest {
                 endDate = null
             )
         )
+        assertNull(
+            service.findOverlappingPeriod(
+                cycles = listOf(olderOpen, later),
+                startDate = date("2026-01-10"),
+                endDate = date("2026-01-12")
+            )
+        )
+        val incompleteGap = service.marksForDate(
+            LocalDate.parse("2026-01-15"),
+            listOf(olderOpen, later),
+            cycleLength = 28,
+            bleedingDays = 5,
+            today = LocalDate.parse("2026-02-10")
+        )
+        assertTrue(CalendarMark.PERIOD !in incompleteGap)
         assertNotNull(
             service.findOverlappingPeriod(
                 cycles = listOf(later),
@@ -234,5 +253,47 @@ class CycleTrackerServiceTest {
         )
         assertTrue(CalendarMark.PERIOD in logged)
         assertTrue(buildCycleInsight(service, cycles, emptyList(), emptyList(), 28, 5).summary.contains("vary"))
+    }
+
+    @Test
+    fun phasePmsAndCycleDayStayOnTheCivilDate() {
+        assertEquals(CyclePhase.MENSTRUAL, getCyclePhase(1, 28, 5))
+        assertEquals(CyclePhase.FOLLICULAR, getCyclePhase(6, 28, 5))
+        assertNull(getCyclePhase(29, 28, 5))
+        val start = date("2026-03-01")
+        assertFalse(service.isInPmsWindow(start, 28, LocalDate.parse("2026-03-21")))
+        assertTrue(service.isInPmsWindow(start, 28, LocalDate.parse("2026-03-22")))
+        assertFalse(service.isInPmsWindow(start, 28, LocalDate.parse("2026-03-29")))
+        val original = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+            assertEquals(LocalDate.parse("2026-03-01"), service.utcCalendarDate(start))
+            assertEquals(1, service.getCycleDayForDate(start, LocalDate.parse("2026-03-01")))
+        } finally {
+            java.util.TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
+    fun insightsUseStoredMoodsAndSpottingDoesNotCreateAPeriod() {
+        val cycles = listOf(cycle(1, "2026-03-01", "2026-03-05"))
+        val mood = Mood(
+            id = 4,
+            cycleId = 1,
+            date = date("2026-03-02"),
+            moodType = MoodType.ANXIOUS
+        )
+        val spotting = Symptom(
+            id = 9,
+            cycleId = 1,
+            date = date("2026-03-03"),
+            symptomType = SymptomType.SPOTTING,
+            intensity = 1
+        )
+        val insight = buildCycleInsight(service, cycles, listOf(mood), listOf(spotting), 28, 5)
+        assertEquals(MoodType.ANXIOUS, insight.phaseMoods.single().mood)
+        assertEquals(1, insight.phaseMoods.single().count)
+        assertEquals(listOf("Spotting" to 1), insight.frequentSymptoms)
+        assertEquals(1, cycles.size)
     }
 }

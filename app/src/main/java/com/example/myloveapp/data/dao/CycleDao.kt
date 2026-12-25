@@ -53,6 +53,19 @@ interface CycleDao {
           AND NOT EXISTS (SELECT 1 FROM symptoms WHERE cycleId = :cycleId)
     """)
     suspend fun deleteCycle(cycleId: Long): Int
+    @Transaction
+    suspend fun deletePeriodAndEntries(cycleId: Long) {
+        deleteMoodsForCycle(cycleId)
+        deleteSymptomsForCycle(cycleId)
+        deleteCycle(cycleId)
+    }
+
+    @Query("DELETE FROM moods WHERE cycleId = :cycleId")
+    suspend fun deleteMoodsForCycle(cycleId: Long)
+
+    @Query("DELETE FROM symptoms WHERE cycleId = :cycleId")
+    suspend fun deleteSymptomsForCycle(cycleId: Long)
+
     @Query("DELETE FROM cycles")
     suspend fun deleteAllCycles()
 }

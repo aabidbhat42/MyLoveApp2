@@ -38,7 +38,10 @@ data class CycleInsight(
     val summary: String
 )
 
-/** An older period with no end date stops the day before the next recorded start. */
+/**
+ * A missing end date is not assumed to last until the next period.
+ * The current open period stays open. An older incomplete record counts only its start day.
+ */
 internal fun effectivePeriodEnd(cycle: Cycle, cycles: List<Cycle>, service: CycleTrackerService): LocalDate? {
     cycle.endDate?.let { return service.utcCalendarDate(it) }
     val start = service.utcCalendarDate(cycle.startDate)
@@ -46,8 +49,8 @@ internal fun effectivePeriodEnd(cycle: Cycle, cycles: List<Cycle>, service: Cycl
         .filter { it.id != cycle.id }
         .map { service.utcCalendarDate(it.startDate) }
         .filter { it.isAfter(start) }
-        .minOrNull()
-    return nextStart?.minusDays(1)
+        .minOrNull() ?: return null
+    return start.takeIf { it.isBefore(nextStart) }
 }
 
 internal fun periodRangesOverlap(

@@ -106,11 +106,12 @@ fun CycleTrackerScreen(
                 CyclePinGate(
                     error = pinError,
                     onUnlock = { pin ->
-                        if (cycleViewModel.checkCyclePin(pin)) {
+                        val message = cycleViewModel.unlockCycle(pin)
+                        if (message == null) {
                             pinError = null
                             cycleUnlocked = true
                         } else {
-                            pinError = "PIN did not match."
+                            pinError = message
                         }
                     }
                 )
@@ -1075,7 +1076,12 @@ private fun CycleReminderCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Privacy and reminders", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text(
-                "Records stay in this app's private storage. Reminders are optional.",
+                "Records stay in this app's private storage. The PIN only hides these screens. It does not encrypt the saved periods, moods, or symptoms.",
+                fontSize = 13.sp,
+                color = Color.Gray
+            )
+            Text(
+                "Reminders are scheduled only while Android notifications are allowed. A time-zone or clock change recalculates them. Discreet text avoids cycle words on the lock screen.",
                 fontSize = 13.sp,
                 color = Color.Gray
             )
@@ -1117,7 +1123,7 @@ private fun CyclePinGate(error: String?, onUnlock: (String) -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Cycle tracker is locked on this device", fontWeight = FontWeight.SemiBold)
+        Text("This PIN only hides the cycle screens. It does not encrypt saved records.", fontWeight = FontWeight.SemiBold)
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
             value = pin,
