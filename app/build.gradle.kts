@@ -5,22 +5,9 @@ plugins {
     id("kotlin-kapt")
 }
 
-import java.util.Properties
-import java.io.FileInputStream
-
 android {
     namespace = "com.example.myloveapp"
     compileSdk = 36
-
-    // Load API key from local.properties
-    val localProperties = Properties()
-    val localPropertiesFile = rootProject.file("local.properties")
-    if (localPropertiesFile.exists()) {
-        localProperties.load(FileInputStream(localPropertiesFile))
-    }
-
-    // Get DeepSeek API key from local.properties (default to empty string if not found)
-    val deepseekApiKey = localProperties.getProperty("DEEPSEEK_API_KEY", "")
 
     defaultConfig {
         applicationId = "com.example.myloveapp"
@@ -30,9 +17,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Automatically pass DEEPSEEK_API_KEY from local.properties to BuildConfig
-        buildConfigField("String", "DEEPSEEK_API_KEY", "\"$deepseekApiKey\"")
     }
 
     buildTypes {
@@ -45,7 +29,6 @@ android {
         }
     }
 
-    // Exclude .env files from build
     packaging {
         resources {
             excludes += listOf(
@@ -71,7 +54,6 @@ android {
         kotlinCompilerExtensionVersion = "1.5.1"
     }
 
-    // Enable kapt for Room
     kapt {
         correctErrorTypes = true
     }
@@ -89,29 +71,23 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
-    // Material Icons Extended for additional icons (uses BOM version)
     implementation("androidx.compose.material:material-icons-extended")
-    // Material Icons Extended from version catalog
-    // Networking
+
     implementation(libs.retrofit)
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.gson)
 
-    // Coroutines
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 
-    // WorkManager for background tasks and notifications
     implementation("androidx.work:work-runtime-ktx:2.9.0")
 
-    // Room database for local data storage
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     kapt(libs.androidx.room.compiler)
 
-    // Lottie for animated icons
     implementation(libs.lottie.compose)
 
     testImplementation(libs.junit)
