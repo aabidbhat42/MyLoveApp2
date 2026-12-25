@@ -1,7 +1,6 @@
 package com.example.myloveapp
 
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,19 +25,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.tooling.preview.Preview
 import com.example.myloveapp.ui.theme.MyLoveAppTheme
-import com.example.myloveapp.data.repository.DeepSeekRepository
 import com.example.myloveapp.ui.chat.DeepSeekChatScreen
 import com.example.myloveapp.ui.chat.DeepSeekChatViewModel
-import com.example.myloveapp.ui.settings.ApiKeySettingsScreen
 import com.example.myloveapp.ui.notifications.NotificationSettingsScreen
 import com.example.myloveapp.ui.notifications.NotificationSettingsViewModel
 import com.example.myloveapp.ui.islam.IslamScreen
 import com.example.myloveapp.repository.NotificationRepository
 import com.example.myloveapp.services.NotificationScheduler
 import com.example.myloveapp.services.PrayerTimeService
-import com.example.myloveapp.BuildConfig
 import android.widget.Toast
 import com.example.myloveapp.data.database.CycleDatabase
 import com.example.myloveapp.repository.CycleRepository
@@ -73,19 +68,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Verify and log API key for debugging
-        val apiKey = BuildConfig.DEEPSEEK_API_KEY
-        Log.d("DeepSeekKeyTest", "API Key: $apiKey")
-
-        // Show Toast if API key is missing
-        if (apiKey.isNullOrBlank()) {
-            Toast.makeText(
-                this,
-                "API key not found. Please check local.properties",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -99,30 +81,28 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent() {
     val context = LocalContext.current
-    val repository = remember { DeepSeekRepository(context) }
-    val viewModel = remember { DeepSeekChatViewModel(repository) }
-    
+    val viewModel = remember { DeepSeekChatViewModel() }
+
     // Notification services
     val notificationRepository = remember { NotificationRepository(context) }
     val notificationScheduler = remember { NotificationScheduler(context) }
     val prayerTimeService = remember { PrayerTimeService() }
-    val notificationViewModel = remember { 
+    val notificationViewModel = remember {
         NotificationSettingsViewModel(
             notificationRepository,
             notificationScheduler,
             prayerTimeService
         )
     }
-    
+
     var showWelcome by remember { mutableStateOf(true) }
-    var currentScreen by remember { mutableStateOf("home") } // "home", "islam", "mood", "photos", "settings"
+    var currentScreen by remember { mutableStateOf("home") }
     var selectedSurah by remember { mutableStateOf<com.example.myloveapp.models.QuranSurah?>(null) }
-    // Sub-navigation states (screens that don't show bottom nav)
-    var subScreen by remember { mutableStateOf<String?>(null) } // "chat", "quran_list", "quran_reader", "cycle", "sleep", "notifications"
-    
+    var subScreen by remember { mutableStateOf<String?>(null) }
+
     // Cycle tracker services
     val cycleDatabase = remember { CycleDatabase.getDatabase(context) }
-    val cycleRepository = remember { 
+    val cycleRepository = remember {
         CycleRepository(
             cycleDatabase.cycleDao(),
             cycleDatabase.moodDao(),
@@ -146,11 +126,9 @@ fun AppContent() {
             cycleTrackerService
         )
     }
-    
+
     // Sleep tracker services
-    val sleepRepository = remember {
-        SleepRepository(cycleDatabase.sleepDao())
-    }
+    val sleepRepository = remember { SleepRepository(cycleDatabase.sleepDao()) }
     val sleepService = remember { SleepService(context) }
     val habitLearner = remember { SleepHabitLearner() }
     val sleepTimerService = remember { SleepTimerService(context) }
@@ -162,11 +140,9 @@ fun AppContent() {
             sleepTimerService
         )
     }
-    
+
     // Photo memories services
-    val photoRepository = remember {
-        PhotoRepository(cycleDatabase.photoDao())
-    }
+    val photoRepository = remember { PhotoRepository(cycleDatabase.photoDao()) }
     val photoStorageService = remember { PhotoStorageService(context) }
     val memoryNotificationService = remember { MemoryNotificationService(context) }
     val photoMemoriesViewModel = remember {
@@ -176,51 +152,42 @@ fun AppContent() {
             memoryNotificationService
         )
     }
-    
-          // Islam services
-          val quranService = remember { com.example.myloveapp.services.QuranService() }
-          val verseCache = remember { com.example.myloveapp.services.QuranVerseCache(context) }
-          val romanUrduService = remember { com.example.myloveapp.services.RomanUrduTranslationService(context) }
-          val translationPreference = remember { com.example.myloveapp.services.TranslationPreferenceRepository(context) }
-          val islamViewModel = remember {
-              com.example.myloveapp.ui.islam.IslamViewModel(
-                  quranService,
-                  prayerTimeService,
-                  verseCache,
-                  romanUrduService,
-                  translationPreference
-              )
-          }
-          
-          // Quran reader services
-          val quranDataLoader = remember { com.example.myloveapp.services.QuranDataLoaderService(context) }
-          val quranViewModel = remember {
-              com.example.myloveapp.ui.quran.QuranViewModel(
-                  quranDataLoader,
-                  romanUrduService,
-                  translationPreference
-              )
-          }
-    
+
+    // Islam services
+    val quranService = remember { com.example.myloveapp.services.QuranService() }
+    val verseCache = remember { com.example.myloveapp.services.QuranVerseCache(context) }
+    val romanUrduService = remember { com.example.myloveapp.services.RomanUrduTranslationService(context) }
+    val translationPreference = remember { com.example.myloveapp.services.TranslationPreferenceRepository(context) }
+    val islamViewModel = remember {
+        com.example.myloveapp.ui.islam.IslamViewModel(
+            quranService,
+            prayerTimeService,
+            verseCache,
+            romanUrduService,
+            translationPreference
+        )
+    }
+
+    val quranDataLoader = remember { com.example.myloveapp.services.QuranDataLoaderService(context) }
+    val quranViewModel = remember {
+        com.example.myloveapp.ui.quran.QuranViewModel(
+            quranDataLoader,
+            romanUrduService,
+            translationPreference
+        )
+    }
+
     // Special dates services
-    val specialDateRepository = remember {
-        SpecialDateRepository(cycleDatabase.specialDateDao())
-    }
-    val specialDateService = remember { 
-        SpecialDateService(context, specialDateRepository)
-    }
-    val specialDateViewModel = remember {
-        SpecialDateViewModel(specialDateRepository, specialDateService)
-    }
-    
-    // Observe special date celebration
+    val specialDateRepository = remember { SpecialDateRepository(cycleDatabase.specialDateDao()) }
+    val specialDateService = remember { SpecialDateService(context, specialDateRepository) }
+    val specialDateViewModel = remember { SpecialDateViewModel(specialDateRepository, specialDateService) }
+
     val showCelebration by specialDateViewModel.showCelebration.collectAsState()
     val todaySpecialDate by specialDateViewModel.todaySpecialDate.collectAsState()
-    
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            // Show bottom nav only on main screens, not on welcome or sub-screens
             if (!showWelcome && subScreen == null) {
                 BottomNavigationBar(
                     currentRoute = currentScreen,
@@ -232,46 +199,27 @@ fun AppContent() {
             }
         }
     ) { innerPadding ->
-        // Welcome screen
         if (showWelcome) {
             WelcomeScreen(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .fillMaxSize(),
-                onGetStarted = { 
+                modifier = Modifier.padding(innerPadding).fillMaxSize(),
+                onGetStarted = {
                     showWelcome = false
                     currentScreen = "home"
                 }
             )
             return@Scaffold
         }
-        
-        // Sub-screens (full screen without bottom nav)
+
         when (subScreen) {
             "chat" -> {
                 DeepSeekChatScreen(
                     viewModel = viewModel,
-                    onSettingsClick = { 
-                        currentScreen = "settings"
-                        subScreen = null
-                    },
-                    onNotificationsClick = { 
-                        subScreen = "notifications"
-                    },
-                    onIslamClick = { 
-                        currentScreen = "islam"
-                        subScreen = null
-                    },
-                    onCycleClick = { 
-                        subScreen = "cycle"
-                    },
-                    onSleepClick = { 
-                        subScreen = "sleep"
-                    },
-                    onPhotosClick = { 
-                        currentScreen = "photos"
-                        subScreen = null
-                    },
+                    onSettingsClick = { currentScreen = "settings"; subScreen = null },
+                    onNotificationsClick = { subScreen = "notifications" },
+                    onIslamClick = { currentScreen = "islam"; subScreen = null },
+                    onCycleClick = { subScreen = "cycle" },
+                    onSleepClick = { subScreen = "sleep" },
+                    onPhotosClick = { currentScreen = "photos"; subScreen = null },
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -300,7 +248,7 @@ fun AppContent() {
             "quran_list" -> {
                 com.example.myloveapp.ui.quran.SurahListScreen(
                     viewModel = quranViewModel,
-                    onSurahClick = { surah: com.example.myloveapp.models.QuranSurah ->
+                    onSurahClick = { surah ->
                         selectedSurah = surah
                         quranViewModel.loadSurah(surah.number)
                         subScreen = "quran_reader"
@@ -311,10 +259,10 @@ fun AppContent() {
             }
             "quran_reader" -> {
                 val uiState by quranViewModel.uiState.collectAsState()
-                val surah: com.example.myloveapp.models.QuranSurah? = selectedSurah ?: uiState.selectedSurah
-                surah?.let { selectedSurahItem ->
+                val surah = selectedSurah ?: uiState.selectedSurah
+                surah?.let {
                     com.example.myloveapp.ui.quran.VerseReaderScreen(
-                        surah = selectedSurahItem,
+                        surah = it,
                         isLoading = uiState.isLoadingVerses,
                         translationLanguage = uiState.translationLanguage,
                         romanUrduService = romanUrduService,
@@ -326,93 +274,67 @@ fun AppContent() {
                         onToggleTranslation = { quranViewModel.toggleTranslationLanguage() },
                         modifier = Modifier.padding(innerPadding)
                     )
-                } ?: run {
-                    // Fallback to surah list if no surah selected
-                    subScreen = "quran_list"
-                }
+                } ?: run { subScreen = "quran_list" }
             }
             else -> {
-                // Main bottom navigation screens
                 AnimatedContent(
                     targetState = currentScreen,
                     transitionSpec = {
-                        fadeIn(animationSpec = tween(300)) + 
-                        slideInHorizontally(
-                            initialOffsetX = { it },
-                            animationSpec = tween(300, easing = FastOutSlowInEasing)
-                        ) togetherWith
-                        fadeOut(animationSpec = tween(300)) + 
-                        slideOutHorizontally(
-                            targetOffsetX = { -it },
-                            animationSpec = tween(300)
-                        )
+                        fadeIn(animationSpec = tween(300)) +
+                        slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(animationSpec = tween(300)) +
+                        slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(300))
                     },
                     label = "screen_transition"
                 ) { screen ->
                     when (screen) {
-                        "home" -> {
-                            HomeScreen(
-                                onNavigateToChat = { subScreen = "chat" },
-                                onNavigateToIslam = { 
-                                    currentScreen = "islam"
-                                    subScreen = null
-                                },
-                                onNavigateToMood = { 
-                                    currentScreen = "mood"
-                                    subScreen = null
-                                },
-                                onNavigateToPhotos = { 
-                                    currentScreen = "photos"
-                                    subScreen = null
-                                },
-                                modifier = Modifier.padding(innerPadding)
-                            )
-                        }
-                        "islam" -> {
-                            IslamScreen(
-                                viewModel = islamViewModel,
-                                onBack = { currentScreen = "home" },
-                                onQuranClick = { subScreen = "quran_list" },
-                                modifier = Modifier.padding(innerPadding)
-                            )
-                        }
-                        "mood" -> {
-                            CycleTrackerScreen(
-                                cycleViewModel = cycleTrackerViewModel,
-                                moodViewModel = moodMonitorViewModel,
-                                onBack = { currentScreen = "home" },
-                                modifier = Modifier.padding(innerPadding)
-                            )
-                        }
-                        "menstrual" -> {
-                            MenstrualCycleScreen(
-                                onBack = { currentScreen = "home" },
-                                modifier = Modifier.padding(innerPadding)
-                            )
-                        }
-                        "photos" -> {
-                            PhotoGalleryScreen(
-                                viewModel = photoMemoriesViewModel,
-                                onBack = { currentScreen = "home" },
-                                modifier = Modifier.padding(innerPadding)
-                            )
-                        }
+                        "home" -> HomeScreen(
+                            onNavigateToChat = { subScreen = "chat" },
+                            onNavigateToIslam = { currentScreen = "islam"; subScreen = null },
+                            onNavigateToMood = { currentScreen = "mood"; subScreen = null },
+                            onNavigateToPhotos = { currentScreen = "photos"; subScreen = null },
+                            modifier = Modifier.padding(innerPadding)
+                        )
+                        "islam" -> IslamScreen(
+                            viewModel = islamViewModel,
+                            onBack = { currentScreen = "home" },
+                            onQuranClick = { subScreen = "quran_list" },
+                            modifier = Modifier.padding(innerPadding)
+                        )
+                        "mood" -> CycleTrackerScreen(
+                            cycleViewModel = cycleTrackerViewModel,
+                            moodViewModel = moodMonitorViewModel,
+                            onBack = { currentScreen = "home" },
+                            modifier = Modifier.padding(innerPadding)
+                        )
+                        "menstrual" -> MenstrualCycleScreen(
+                            onBack = { currentScreen = "home" },
+                            modifier = Modifier.padding(innerPadding)
+                        )
+                        "photos" -> PhotoGalleryScreen(
+                            viewModel = photoMemoriesViewModel,
+                            onBack = { currentScreen = "home" },
+                            modifier = Modifier.padding(innerPadding)
+                        )
                         "settings" -> {
-                            ApiKeySettingsScreen(
-                                repository = repository,
-                                onBack = { 
-                                    currentScreen = "home"
-                                    viewModel.refreshApiKeyStatus()
-                                },
-                                modifier = Modifier.padding(innerPadding)
-                            )
+                            // Simple offline settings placeholder
+                            Column(
+                                modifier = Modifier.padding(innerPadding).padding(24.dp).fillMaxSize(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(16.dp))
+                                Text("Chat is now fully offline. No API key needed.")
+                                Spacer(Modifier.height(24.dp))
+                                Button(onClick = { currentScreen = "home" }) { Text("Back to Home") }
+                            }
                         }
                     }
                 }
             }
         }
-        
-        // Special date celebration dialog (shown on top of everything)
+
         if (showCelebration && todaySpecialDate != null) {
             SpecialDateCelebrationScreen(
                 specialDate = todaySpecialDate!!,
@@ -430,18 +352,10 @@ fun WelcomeScreen(modifier: Modifier = Modifier, onGetStarted: () -> Unit = {}) 
         modifier = modifier.padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
-    )
-    {
-        Text(
-            text = "Welcome Abid",
-            fontSize = 32.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+    ) {
+        Text(text = "Welcome Abid", fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "A gentle space of faith and affection",
-            fontSize = 16.sp
-        )
+        Text(text = "A gentle space of faith and affection", fontSize = 16.sp)
         Spacer(modifier = Modifier.height(24.dp))
         Button(onClick = {
             Toast.makeText(context, "Welcome, my love \uD83D\uDC96", Toast.LENGTH_SHORT).show()
@@ -449,30 +363,5 @@ fun WelcomeScreen(modifier: Modifier = Modifier, onGetStarted: () -> Unit = {}) 
         }) {
             Text("Get Started")
         }
-    }
-}
-
-@Composable
-fun MainUi(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.padding(24.dp),
-        verticalArrangement = Arrangement.Top,
-        horizontalAlignment = Alignment.Start
-    ) {
-        Text(
-            text = "Welcome Home, Aayat",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(text = "• Prayer times\n• Mood check-in\n• Memories\n• Settings")
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun WelcomePreview() {
-    MyLoveAppTheme {
-        WelcomeScreen()
     }
 }
