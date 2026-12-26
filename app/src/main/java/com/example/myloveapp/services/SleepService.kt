@@ -14,7 +14,7 @@ import java.util.Calendar
  * 
  * Features:
  * - Sleep reminder notifications
- * - Wake alarm with custom messages
+ * - Daily wake reminder with custom messages
  * - Adaptive scheduling based on learned habits
  */
 class SleepService(private val context: Context) {
@@ -61,21 +61,9 @@ class SleepService(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             
-            // Check if we can schedule exact alarms (Android 12+)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                if (alarmManager?.canScheduleExactAlarms() != true) {
-                    Log.w(TAG, "Cannot schedule exact alarms - permission may be required")
-                    // Fallback to inexact alarm
-                    alarmManager?.set(
-                        AlarmManager.RTC_WAKEUP,
-                        calendar.timeInMillis,
-                        pendingIntent
-                    )
-                    return
-                }
-            }
-            
-            alarmManager?.setRepeating(
+            // These are daily reminders, not precision alarms. Inexact
+            // repeating alarms avoid requiring special exact-alarm access.
+            alarmManager?.setInexactRepeating(
                 AlarmManager.RTC_WAKEUP,
                 calendar.timeInMillis,
                 AlarmManager.INTERVAL_DAY,
@@ -121,28 +109,16 @@ class SleepService(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             
-            // Check if we can schedule exact alarms (Android 12+)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                if (alarmManager?.canScheduleExactAlarms() != true) {
-                    Log.w(TAG, "Cannot schedule exact alarms - permission may be required")
-                    // Fallback to inexact alarm
-                    alarmManager?.set(
-                        AlarmManager.RTC_WAKEUP,
-                        calendar.timeInMillis,
-                        pendingIntent
-                    )
-                    return
-                }
-            }
-            
-            alarmManager?.setRepeating(
+            // These are daily reminders, not precision alarms. Inexact
+            // repeating alarms avoid requiring special exact-alarm access.
+            alarmManager?.setInexactRepeating(
                 AlarmManager.RTC_WAKEUP,
                 calendar.timeInMillis,
                 AlarmManager.INTERVAL_DAY,
                 pendingIntent
             )
             
-            Log.d(TAG, "Wake alarm scheduled for ${calendar.time}")
+            Log.d(TAG, "Wake reminder scheduled for ${calendar.time}")
         } catch (e: Exception) {
             Log.e(TAG, "Error scheduling wake alarm: ${e.message}", e)
         }
@@ -184,7 +160,7 @@ class SleepService(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             alarmManager?.cancel(pendingIntent)
-            Log.d(TAG, "Wake alarm cancelled")
+            Log.d(TAG, "Wake reminder cancelled")
         } catch (e: Exception) {
             Log.e(TAG, "Error cancelling wake alarm: ${e.message}", e)
         }

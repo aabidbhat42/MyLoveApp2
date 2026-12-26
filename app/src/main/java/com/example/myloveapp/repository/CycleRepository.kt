@@ -26,17 +26,30 @@ class CycleRepository(
     suspend fun getCurrentCycle(): Cycle? = cycleDao.getCurrentCycle()
     
     suspend fun getCycleById(cycleId: Long): Cycle? = cycleDao.getCycleById(cycleId)
+
+    suspend fun findOverlappingCycle(
+        startDate: Long,
+        endDate: Long?,
+        excludeCycleId: Long = 0
+    ): Cycle? = cycleDao.findOverlappingCycle(startDate, endDate, excludeCycleId)
     
     suspend fun insertCycle(cycle: Cycle): Long = cycleDao.insertCycle(cycle)
+
+    suspend fun insertCycleIfNoOverlap(cycle: Cycle): Long =
+        cycleDao.insertCycleIfNoOverlap(cycle)
     
     suspend fun updateCycle(cycle: Cycle) = cycleDao.updateCycle(cycle)
     
-    suspend fun deleteCycle(cycle: Cycle) = cycleDao.deleteCycle(cycle)
+    suspend fun deleteCycle(cycle: Cycle): Boolean = cycleDao.deleteCycle(cycle.id) > 0
+
+    suspend fun deletePeriodRecord(cycleId: Long) {
+        cycleDao.deletePeriodAndEntries(cycleId)
+    }
     
-    suspend fun getAverageCycleLength(): Double? = cycleDao.getAverageCycleLength()
     
     // Mood operations
     fun getMoodsForCycle(cycleId: Long): Flow<List<Mood>> = moodDao.getMoodsForCycle(cycleId)
+    fun getAllMoods(): Flow<List<Mood>> = moodDao.getAllMoods()
     
     suspend fun getMoodsForCycleList(cycleId: Long): List<Mood> = moodDao.getMoodsForCycleList(cycleId)
     
@@ -54,6 +67,7 @@ class CycleRepository(
     
     // Symptom operations
     fun getSymptomsForCycle(cycleId: Long): Flow<List<Symptom>> = symptomDao.getSymptomsForCycle(cycleId)
+    fun getAllSymptoms(): Flow<List<Symptom>> = symptomDao.getAllSymptoms()
     
     suspend fun getSymptomsForCycleList(cycleId: Long): List<Symptom> = symptomDao.getSymptomsForCycleList(cycleId)
     
@@ -69,9 +83,9 @@ class CycleRepository(
      * Delete all data (for privacy/backup)
      */
     suspend fun deleteAllData() {
-        cycleDao.deleteAllCycles()
         moodDao.deleteAllMoods()
         symptomDao.deleteAllSymptoms()
+        cycleDao.deleteAllCycles()
     }
 }
 

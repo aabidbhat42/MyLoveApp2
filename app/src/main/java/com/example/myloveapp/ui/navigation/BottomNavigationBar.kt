@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 /**
- * Bottom navigation bar with 6 tabs: Home, AI, Islam, Mood, Photos, Settings
+ * Bottom navigation bar with five primary destinations: Home, Islam, Cycle, Memories, Settings
  * Features smooth transitions and fade-in animations
  */
 @Composable
@@ -31,11 +31,9 @@ fun BottomNavigationBar(
 ) {
     val navItems = listOf(
         NavItem("home", "Home", Icons.Default.Home),
-        NavItem("ai", "AI", Icons.Default.SmartToy),
         NavItem("islam", "Islam", Icons.Default.AutoStories),
-        NavItem("mood", "Mood", Icons.Default.Favorite),
-        NavItem("menstrual", "Cycle", Icons.Default.CalendarToday),
-        NavItem("photos", "Photos", Icons.Default.Collections),
+        NavItem("mood", "Cycle", Icons.Default.CalendarToday),
+        NavItem("photos", "Memories", Icons.Default.Collections),
         NavItem("settings", "Settings", Icons.Default.Settings)
     )
     
@@ -45,8 +43,7 @@ fun BottomNavigationBar(
         tonalElevation = 8.dp
     ) {
         navItems.forEach { item ->
-            val selected = currentRoute == item.route || 
-                          (item.route == "ai" && currentRoute == "chat") // Chat screen is the AI tab
+            val selected = currentRoute == item.route
             
             NavigationBarItem(
                 selected = selected,

@@ -1,7 +1,6 @@
 package com.example.myloveapp
 
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,20 +27,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.myloveapp.ui.theme.MyLoveAppTheme
-import com.example.myloveapp.data.repository.DeepSeekRepository
 import com.example.myloveapp.ui.chat.DeepSeekChatScreen
 import com.example.myloveapp.ui.chat.DeepSeekChatViewModel
-import com.example.myloveapp.ui.settings.ApiKeySettingsScreen
 import com.example.myloveapp.ui.notifications.NotificationSettingsScreen
 import com.example.myloveapp.ui.notifications.NotificationSettingsViewModel
 import com.example.myloveapp.ui.islam.IslamScreen
 import com.example.myloveapp.repository.NotificationRepository
 import com.example.myloveapp.services.NotificationScheduler
 import com.example.myloveapp.services.PrayerTimeService
-import com.example.myloveapp.BuildConfig
 import android.widget.Toast
 import com.example.myloveapp.data.database.CycleDatabase
+import com.example.myloveapp.menstrual.LegacyMenstrualDataImporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.myloveapp.repository.CycleRepository
+import com.example.myloveapp.repository.CycleProfileRepository
 import com.example.myloveapp.services.CycleTrackerService
 import com.example.myloveapp.services.MoodPredictionService
 import com.example.myloveapp.services.MessageGeneratorService
@@ -56,6 +56,7 @@ import com.example.myloveapp.ui.sleep.SleepTrackerViewModel
 import com.example.myloveapp.ui.sleep.SleepTrackerScreen
 import com.example.myloveapp.repository.PhotoRepository
 import com.example.myloveapp.services.PhotoStorageService
+import com.example.myloveapp.services.EncryptedLocalBackupService
 import com.example.myloveapp.services.MemoryNotificationService
 import com.example.myloveapp.ui.photos.PhotoMemoriesViewModel
 import com.example.myloveapp.ui.photos.PhotoGalleryScreen
@@ -65,7 +66,6 @@ import com.example.myloveapp.ui.specialdates.SpecialDateViewModel
 import com.example.myloveapp.ui.specialdates.SpecialDateCelebrationScreen
 import com.example.myloveapp.ui.navigation.BottomNavigationBar
 import com.example.myloveapp.ui.home.HomeScreen
-import com.example.myloveapp.ui.menstrual.MenstrualCycleScreen
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -73,19 +73,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Verify and log API key for debugging
-        val apiKey = BuildConfig.DEEPSEEK_API_KEY
-        Log.d("DeepSeekKeyTest", "API Key: $apiKey")
-
-        // Show Toast if API key is missing
-        if (apiKey.isNullOrBlank()) {
-            Toast.makeText(
-                this,
-                "API key not found. Please check local.properties",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -99,8 +86,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent() {
     val context = LocalContext.current
-    val repository = remember { DeepSeekRepository(context) }
-    val viewModel = remember { DeepSeekChatViewModel(repository) }
+    val viewModel = remember { DeepSeekChatViewModel(context) }
     
     // Notification services
     val notificationRepository = remember { NotificationRepository(context) }
@@ -115,6 +101,9 @@ fun AppContent() {
     }
     
     var showWelcome by remember { mutableStateOf(true) }
+    var startupReady by remember { mutableStateOf(false) }
+    var startupError by remember { mutableStateOf<String?>(null) }
+    var startupRetryKey by remember { mutableStateOf(0) }
     var currentScreen by remember { mutableStateOf("home") } // "home", "islam", "mood", "photos", "settings"
     var selectedSurah by remember { mutableStateOf<com.example.myloveapp.models.QuranSurah?>(null) }
     // Sub-navigation states (screens that don't show bottom nav)
@@ -122,13 +111,46 @@ fun AppContent() {
     
     // Cycle tracker services
     val cycleDatabase = remember { CycleDatabase.getDatabase(context) }
-    val cycleRepository = remember { 
+
+    // Recover an interrupted encrypted restore before importing legacy data
+    // or exposing any database-backed screen.
+    LaunchedEffect(cycleDatabase, startupRetryKey) {
+        startupReady = false
+        startupError = null
+        try {
+            withContext(Dispatchers.IO) {
+                val photoStorage = PhotoStorageService(context)
+                EncryptedLocalBackupService(context, cycleDatabase, photoStorage)
+                    .recoverPendingRestore()
+            }
+        } catch (error: Exception) {
+            startupError = error.message
+                ?: "Private data could not be prepared safely. Your existing files have been preserved."
+            Toast.makeText(context, startupError.orEmpty(), Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
+        }
+
+        try {
+            withContext(Dispatchers.IO) {
+                LegacyMenstrualDataImporter(context, cycleDatabase).importExistingRecords()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                "Previous cycle records could not be imported. Original data remains intact.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        startupReady = true
+    }
+    val cycleRepository = remember {
         CycleRepository(
             cycleDatabase.cycleDao(),
             cycleDatabase.moodDao(),
             cycleDatabase.symptomDao()
         )
     }
+    val cycleProfileRepository = remember { CycleProfileRepository(context) }
     val cycleTrackerService = remember { CycleTrackerService() }
     val moodPredictionService = remember { MoodPredictionService() }
     val messageGenerator = remember { MessageGeneratorService() }
@@ -137,14 +159,12 @@ fun AppContent() {
             cycleRepository,
             cycleTrackerService,
             moodPredictionService,
-            messageGenerator
+            messageGenerator,
+            cycleProfileRepository
         )
     }
     val moodMonitorViewModel = remember {
-        MoodMonitorViewModel(
-            cycleRepository,
-            cycleTrackerService
-        )
+        MoodMonitorViewModel(cycleRepository)
     }
     
     // Sleep tracker services
@@ -188,7 +208,8 @@ fun AppContent() {
                   prayerTimeService,
                   verseCache,
                   romanUrduService,
-                  translationPreference
+                  translationPreference,
+                  notificationRepository
               )
           }
           
@@ -232,6 +253,32 @@ fun AppContent() {
             }
         }
     ) { innerPadding ->
+        // Wait for the one-time legacy import before exposing database-backed screens.
+        if (!startupReady) {
+            Column(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (startupError == null) {
+                    androidx.compose.material3.CircularProgressIndicator()
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Preparing your private data…")
+                } else {
+                    Text("Your private data needs attention before the app can continue.")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(startupError.orEmpty())
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = { startupRetryKey++ }) {
+                        Text("Retry recovery")
+                    }
+                }
+            }
+            return@Scaffold
+        }
+
         // Welcome screen
         if (showWelcome) {
             WelcomeScreen(
@@ -385,7 +432,9 @@ fun AppContent() {
                             )
                         }
                         "menstrual" -> {
-                            MenstrualCycleScreen(
+                            CycleTrackerScreen(
+                                cycleViewModel = cycleTrackerViewModel,
+                                moodViewModel = moodMonitorViewModel,
                                 onBack = { currentScreen = "home" },
                                 modifier = Modifier.padding(innerPadding)
                             )
@@ -398,12 +447,9 @@ fun AppContent() {
                             )
                         }
                         "settings" -> {
-                            ApiKeySettingsScreen(
-                                repository = repository,
-                                onBack = { 
-                                    currentScreen = "home"
-                                    viewModel.refreshApiKeyStatus()
-                                },
+                            com.example.myloveapp.ui.settings.SettingsHubScreen(
+                                onNotificationsClick = { subScreen = "notifications" },
+                                onSleepClick = { subScreen = "sleep" },
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }

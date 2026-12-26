@@ -16,6 +16,10 @@ interface MoodDao {
      */
     @Query("SELECT * FROM moods WHERE cycleId = :cycleId ORDER BY date DESC")
     fun getMoodsForCycle(cycleId: Long): Flow<List<Mood>>
+
+    /** Observe mood history across all cycles. */
+    @Query("SELECT * FROM moods ORDER BY date DESC")
+    fun getAllMoods(): Flow<List<Mood>>
     
     /**
      * Get all moods for a specific cycle as list (for ML training)
@@ -52,6 +56,9 @@ interface MoodDao {
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMood(mood: Mood): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllMoods(moods: List<Mood>)
     
     /**
      * Update an existing mood
@@ -63,12 +70,15 @@ interface MoodDao {
      * Delete a mood
      */
     @Delete
-    suspend fun deleteMood(mood: Mood)
+    suspend fun deleteMood(mood: Mood): Int
     
     /**
      * Delete all moods (for privacy)
      */
     @Query("DELETE FROM moods")
     suspend fun deleteAllMoods()
+
+    @Query("DELETE FROM moods WHERE cycleId = :cycleId")
+    suspend fun deleteMoodsForCycle(cycleId: Long)
 }
 

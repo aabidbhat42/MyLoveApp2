@@ -1,0 +1,19 @@
+package com.example.myloveapp.services
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+/** Recomputes reminders after boot, a clock change, or a time-zone change. */
+class CycleReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val pending = goAsync()
+        Thread {
+            try {
+                CycleCareScheduler(context.applicationContext).refreshFromStoredRecords()
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
+}

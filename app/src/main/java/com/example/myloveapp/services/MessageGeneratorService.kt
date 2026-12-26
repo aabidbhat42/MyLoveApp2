@@ -58,9 +58,9 @@ class MessageGeneratorService {
             ).random(random)
             
             CyclePhase.OVULATION -> listOf(
-                "Good morning, gorgeous! 🌟 You're glowing today — your energy is at its peak! ✨",
-                "Morning, beautiful! 💎 Perfect time for social connections and feeling confident! 🌈",
-                "Rise and shine, my love! 🌺 You're radiating today — embrace your power! 💫"
+                "Good morning, my love 🌷 This is an approximate mid-cycle window; listen to what your body needs today 💕",
+                "Morning, beautiful 🌼 Cycle timing can vary, so take today at your own pace ✨",
+                "Rise gently, my love 🌸 Your cycle estimate is only a guide; be kind to yourself today 💫"
             ).random(random)
             
             CyclePhase.LUTEAL -> listOf(
@@ -170,7 +170,7 @@ class MessageGeneratorService {
         return when (phase) {
             CyclePhase.MENSTRUAL -> "You're in your menstrual phase — a time for rest and renewal 💕"
             CyclePhase.FOLLICULAR -> "Follicular phase: great time for creativity and new projects! 🌸"
-            CyclePhase.OVULATION -> "Ovulation phase: peak energy and glow! Perfect for social activities ✨"
+            CyclePhase.OVULATION -> "Mid-cycle estimate: calendar timing is approximate and cannot confirm ovulation."
             CyclePhase.LUTEAL -> "Luteal phase: preparation time. Be gentle with yourself 🌙"
         }
     }

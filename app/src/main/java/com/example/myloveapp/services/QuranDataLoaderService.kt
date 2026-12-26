@@ -31,7 +31,7 @@ class QuranDataLoaderService(private val context: Context) {
         private const val CACHE_FILE = "quran_data_cache.json"
         // Use endpoint as specified by user: /quran/en.asad
         // This returns English translation. Arabic may need to be fetched separately or combined.
-        private const val API_URL = "https://api.alquran.cloud/v1/quran/en.asad"
+        private const val API_URL = "https://api.alquran.cloud/v1/quran/en.sahih"
         private const val ARABIC_API_URL = "https://api.alquran.cloud/v1/quran/quran-uthmani"
         private const val BASE_URL = "https://api.alquran.cloud/v1"
     }
@@ -156,9 +156,9 @@ class QuranDataLoaderService(private val context: Context) {
             val arabicBody = arabicResponse.body?.string()
             
             if (!arabicResponse.isSuccessful || arabicBody == null) {
-                Log.w(TAG, "Failed to fetch Arabic from API, using English only: HTTP ${arabicResponse.code}")
-                // Still try to parse English-only data
-                return@withContext parseManualApiResponse(englishBody, arabicBody = null)
+                Log.e(TAG, "Arabic Uthmani edition unavailable: HTTP ${arabicResponse.code}")
+                // Never display a translation as if it were Arabic Quran text.
+                return@withContext null
             }
             
             // Parse combined Arabic and English data
@@ -274,8 +274,12 @@ class QuranDataLoaderService(private val context: Context) {
                 // For /quran/quran-uthmani, ayahs should also be directly in surah
                 val englishAyahsList = surahMap["ayahs"] as? List<*> ?: emptyList<Any>()
                 
-                val arabicAyahsList = arabicSurahMap?.get("ayahs") as? List<*>
-                
+                val arabicAyahsList = arabicSurahMap?.get("ayahs") as? List<*> ?: return null
+                if (englishAyahsList.size != numberOfAyahs || arabicAyahsList.size != numberOfAyahs) {
+                    Log.e(TAG, "Ayah count mismatch for Surah " + number)
+                    return null
+                }
+
                 val ayahs = mutableListOf<QuranAyah>()
                 
                 // Combine Arabic and English ayahs
@@ -290,25 +294,27 @@ class QuranDataLoaderService(private val context: Context) {
                     val englishTranslation = englishAyahMap["text"] as? String
                     
                     // Get Arabic text from corresponding Arabic ayah (if available)
-                    var arabicText = ""
-                    if (arabicAyahsList != null && index < arabicAyahsList.size) {
-                        val arabicAyahMap = arabicAyahsList[index] as? Map<*, *>
-                        arabicText = arabicAyahMap?.get("text") as? String ?: ""
+                    val arabicAyahMap = arabicAyahsList.getOrNull(index) as? Map<*, *>
+                    val arabicAyahNumber = (arabicAyahMap?.get("numberInSurah") as? Number)?.toInt()
+                    if (arabicAyahNumber != ayahNumberInSurah) {
+                        Log.e(TAG, "Arabic/translation ayah order mismatch in Surah " + number)
+                        return null
+                    }
+                    val arabicText = arabicAyahMap?.get("text") as? String ?: ""
+                    
+if (arabicText.isBlank() || englishTranslation.isNullOrBlank()) {
+                        Log.e(TAG, "Missing Arabic text or translation in Surah " + number + ", ayah " + ayahNumberInSurah)
+                        return null
                     }
                     
-                    // If no Arabic from separate API call, try to get from English response
-                    // (some endpoints may include Arabic)
-                    if (arabicText.isEmpty()) {
-                        // Check if English response has Arabic embedded (unlikely but possible)
-                        arabicText = englishAyahMap["textArabic"] as? String 
-                            ?: englishAyahMap["arabic"] as? String
-                            ?: "" // If no Arabic available, we'll display English only
-                    }
-                    
-                    // Extract audio - may be nested
-                    val audioObject = englishAyahMap["audio"] as? Map<*, *>
+                    // Use the global ayah number for the verified AlQuran Cloud recitation URL.
+                    val globalAyahNumber = (arabicAyahMap?.get("number") as? Number)?.toInt()
+                    val audioObject = arabicAyahMap?.get("audio") as? Map<*, *>
                     val audio = (audioObject?.get("audio") as? String)
-                        ?: (englishAyahMap["audio"] as? String)
+                        ?: (arabicAyahMap?.get("audio") as? String)
+                        ?: globalAyahNumber?.takeIf { it > 0 }?.let {
+                            "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${it}.mp3"
+                        }
                     
                     // Get metadata from Arabic ayah if available, otherwise from English
                     val sourceAyahMap = if (arabicAyahsList != null && index < arabicAyahsList.size) {
@@ -328,7 +334,7 @@ class QuranDataLoaderService(private val context: Context) {
                         QuranAyah(
                             number = ayahNumber,
                             numberInSurah = ayahNumberInSurah,
-                            text = arabicText.ifEmpty { englishTranslation ?: "" }, // Fallback to English if no Arabic
+                            text = arabicText,
                             translation = englishTranslation,
                             audio = audio,
                             juz = juz,
@@ -355,7 +361,12 @@ class QuranDataLoaderService(private val context: Context) {
                 )
             }
             
-            Log.d(TAG, "Successfully parsed ${surahs.size} surahs with ${surahs.sumOf { it.ayahs.size }} total ayahs")
+            val totalAyahs = surahs.sumOf { it.ayahs.size }
+            if (surahs.size != 114 || totalAyahs != 6236) {
+                Log.e(TAG, "Incomplete Quran payload: " + surahs.size + " surahs, " + totalAyahs + " ayahs")
+                return null
+            }
+            Log.d(TAG, "Validated complete Quran: " + surahs.size + " surahs, " + totalAyahs + " ayahs")
             
             return QuranData(
                 code = code,

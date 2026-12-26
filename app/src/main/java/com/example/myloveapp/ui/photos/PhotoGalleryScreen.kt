@@ -13,8 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,8 +36,20 @@ fun PhotoGalleryScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
-    
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.error, uiState.successMessage) {
+        val message = uiState.error ?: uiState.successMessage
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message)
+            if (uiState.error != null) {
+                viewModel.clearError()
+            } else {
+                viewModel.clearSuccessMessage()
+            }
+        }
+    }
+
     var showAddPhotoDialog by remember { mutableStateOf(false) }
     var selectedPhoto by remember { mutableStateOf<com.example.myloveapp.data.models.PhotoMemory?>(null) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -52,6 +65,7 @@ fun PhotoGalleryScreen(
     }
     
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Our Memories 💕") },
@@ -147,20 +161,6 @@ fun PhotoGalleryScreen(
             )
         }
         
-        // Error/Success messages
-        uiState.error?.let { error ->
-            LaunchedEffect(error) {
-                // Show snackbar or toast
-                viewModel.clearError()
-            }
-        }
-        
-        uiState.successMessage?.let { message ->
-            LaunchedEffect(message) {
-                // Show snackbar or toast
-                viewModel.clearSuccessMessage()
-            }
-        }
     }
 }
 
@@ -173,18 +173,25 @@ fun PhotoThumbnail(
     viewModel: PhotoMemoriesViewModel,
     onClick: () -> Unit
 ) {
-    val bitmap = remember(photo.fileName) {
-        viewModel.getPhotoBitmap(photo.fileName)
+    val bitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = photo.fileName
+    ) {
+        value = withContext(Dispatchers.IO) {
+            viewModel.getPhotoThumbnailBitmap(photo.fileName)
+        }
     }
     
+    val loadedBitmap = bitmap
+
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier.aspectRatio(1f)
     ) {
-        if (bitmap != null) {
+        if (loadedBitmap != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = loadedBitmap.asImageBitmap(),
                 contentDescription = photo.caption.takeIf { it.isNotEmpty() } ?: "Photo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -265,9 +272,15 @@ fun ViewPhotoDialog(
     onDismiss: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val bitmap = remember(photo.fileName) {
-        viewModel.getPhotoBitmap(photo.fileName)
+    val bitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = photo.fileName
+    ) {
+        value = withContext(Dispatchers.IO) {
+            viewModel.getPhotoBitmap(photo.fileName)
+        }
     }
+    val loadedBitmap = bitmap
     val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
     var editingCaption by remember { mutableStateOf(false) }
     var newCaption by remember { mutableStateOf(photo.caption) }
@@ -280,9 +293,9 @@ fun ViewPhotoDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (bitmap != null) {
+                if (loadedBitmap != null) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = loadedBitmap.asImageBitmap(),
                         contentDescription = photo.caption,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

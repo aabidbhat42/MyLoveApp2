@@ -36,15 +36,14 @@ fun DeepSeekChatScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
-    
-    // Show Toast messages for specific API errors
+
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { message ->
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             viewModel.clearToastMessage()
         }
     }
-    
+
     LaunchedEffect(uiState.messages.size) {
         if (uiState.messages.isNotEmpty()) {
             coroutineScope.launch {
@@ -52,118 +51,69 @@ fun DeepSeekChatScreen(
             }
         }
     }
-    
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         TopAppBar(
-            title = { 
+            title = {
                 Text(
-                    "My Love AI",
+                    "My Love AI (Offline)",
                     fontWeight = FontWeight.SemiBold
-                ) 
+                )
             },
             actions = {
-                IconButton(onClick = onCycleClick) {
-                    Text("🌸")
-                }
-                IconButton(onClick = onSleepClick) {
-                    Text("🌙")
-                }
-                IconButton(onClick = onPhotosClick) {
-                    Text("📷")
-                }
-                IconButton(onClick = onIslamClick) {
-                    Text("🤲")
-                }
-                IconButton(onClick = onNotificationsClick) {
-                    Text("🔔")
-                }
-                IconButton(onClick = onSettingsClick) {
-                    Text("⚙️")
-                }
+                IconButton(onClick = onCycleClick) { Text("🌸") }
+                IconButton(onClick = onSleepClick) { Text("🌙") }
+                IconButton(onClick = onPhotosClick) { Text("📷") }
+                IconButton(onClick = onIslamClick) { Text("🫂") }
+                IconButton(onClick = onNotificationsClick) { Text("🔔") }
+                IconButton(onClick = onSettingsClick) { Text("⚙️") }
             },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer
             )
         )
-        
-        // Messages List
-        if (!uiState.apiKeyConfigured) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Text(
-                        "⚠️",
-                        fontSize = 48.sp,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-                    Text(
-                        "API Key Required",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    Text(
-                        "Please configure your DeepSeek API key in settings to use AI features.",
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-                    Button(onClick = onSettingsClick) {
-                        Text("Go to Settings")
-                    }
-                }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(uiState.messages) { message ->
+                MessageBubble(message = message)
             }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(uiState.messages) { message ->
-                    MessageBubble(message = message)
-                }
-                
-                if (uiState.isLoading) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Start
+
+            if (uiState.isLoading) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        Card(
+                            modifier = Modifier.padding(end = 60.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            )
                         ) {
-                            Card(
-                                modifier = Modifier.padding(end = 60.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                                )
-                            ) {
-                                Text(
-                                    text = "Thinking...",
-                                    modifier = Modifier.padding(12.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontStyle = FontStyle.Italic
-                                )
-                            }
+                            Text(
+                                text = "Thinking...",
+                                modifier = Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontStyle = FontStyle.Italic
+                            )
                         }
                     }
                 }
             }
         }
-        
-        // Error Message
+
         uiState.error?.let { error ->
             Surface(
                 modifier = Modifier
@@ -190,37 +140,34 @@ fun DeepSeekChatScreen(
                 }
             }
         }
-        
-        // Input Field
-        if (uiState.apiKeyConfigured) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Bottom
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Type a message...") },
+                shape = RoundedCornerShape(24.dp),
+                singleLine = false,
+                maxLines = 4
+            )
+            FloatingActionButton(
+                onClick = {
+                    if (inputText.isNotBlank() && !uiState.isLoading) {
+                        viewModel.sendMessage(inputText)
+                        inputText = ""
+                    }
+                },
+                modifier = Modifier.size(56.dp),
+                containerColor = MaterialTheme.colorScheme.primary
             ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Type a message...") },
-                    shape = RoundedCornerShape(24.dp),
-                    singleLine = false,
-                    maxLines = 4
-                )
-                FloatingActionButton(
-                    onClick = {
-                        if (inputText.isNotBlank() && !uiState.isLoading) {
-                            viewModel.sendMessage(inputText)
-                            inputText = ""
-                        }
-                    },
-                    modifier = Modifier.size(56.dp),
-                    containerColor = MaterialTheme.colorScheme.primary
-                ) {
-                    Text("💬")
-                }
+                Text("💬")
             }
         }
     }
@@ -258,4 +205,3 @@ fun MessageBubble(message: ChatMessage) {
         }
     }
 }
-

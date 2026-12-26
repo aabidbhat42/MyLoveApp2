@@ -7,6 +7,7 @@ import com.example.myloveapp.services.QuranService
 import com.example.myloveapp.services.QuranVerseCache
 import com.example.myloveapp.services.RomanUrduTranslationService
 import com.example.myloveapp.services.TranslationPreferenceRepository
+import com.example.myloveapp.repository.NotificationRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -16,9 +17,12 @@ data class IslamUiState(
     val prayerTimes: List<PrayerTimeService.PrayerTime> = emptyList(),
     val isLoadingVerse: Boolean = false,
     val isLoadingPrayers: Boolean = false,
+    val prayerError: String? = null,
     val error: String? = null,
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
+    val prayerCity: String = "Srinagar",
+    val prayerCountry: String = "India",
     val translationLanguage: String = TranslationPreferenceRepository.LANGUAGE_ENGLISH, // "english" or "roman_urdu"
     val displayedTranslation: String = "" // The actual translation text to display
 )
@@ -28,12 +32,15 @@ class IslamViewModel(
     private val prayerTimeService: PrayerTimeService,
     private val verseCache: QuranVerseCache,
     private val romanUrduService: RomanUrduTranslationService,
-    private val translationPreference: TranslationPreferenceRepository
+    private val translationPreference: TranslationPreferenceRepository,
+    private val notificationRepository: NotificationRepository
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(
         IslamUiState(
-            translationLanguage = translationPreference.getTranslationLanguage()
+            translationLanguage = translationPreference.getTranslationLanguage(),
+            prayerCity = notificationRepository.getPrayerLocation().first,
+            prayerCountry = notificationRepository.getPrayerLocation().second
         )
     )
     val uiState: StateFlow<IslamUiState> = _uiState
@@ -241,30 +248,40 @@ class IslamViewModel(
     
     fun loadPrayerTimes() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoadingPrayers = true, error = null)
+            _uiState.value = _uiState.value.copy(
+                isLoadingPrayers = true,
+                prayerError = null,
+                prayerTimes = emptyList()
+            )
             try {
-                val prayers = prayerTimeService.getPrayerTimes(
-                    _uiState.value.latitude,
-                    _uiState.value.longitude
+                val location = notificationRepository.getPrayerLocation()
+                val prayers = prayerTimeService.getPrayerTimesForCity(
+                    city = location.first,
+                    country = location.second,
+                    method = notificationRepository.getPrayerCalculationMethod(),
+                    school = notificationRepository.getPrayerSchool()
                 )
                 _uiState.value = _uiState.value.copy(
                     prayerTimes = prayers,
-                    isLoadingPrayers = false
+                    prayerCity = location.first,
+                    prayerCountry = location.second,
+                    isLoadingPrayers = false,
+                    prayerError = if (prayers.isEmpty()) {
+                        "Prayer times could not be retrieved for ${location.first}, ${location.second}. Check the location and internet connection, then retry."
+                    } else null
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoadingPrayers = false,
-                    error = "Failed to load prayer times: ${e.message}"
+                    prayerError = "Failed to load prayer times. Check your connection and retry."
                 )
             }
         }
     }
     
-    fun setLocation(latitude: Double, longitude: Double) {
-        _uiState.value = _uiState.value.copy(
-            latitude = latitude,
-            longitude = longitude
-        )
+    fun setLocation(city: String, country: String) {
+        notificationRepository.savePrayerLocation(city, country)
+        _uiState.value = _uiState.value.copy(prayerCity = city.trim(), prayerCountry = country.trim())
         loadPrayerTimes()
     }
     

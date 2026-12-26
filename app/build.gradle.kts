@@ -5,22 +5,9 @@ plugins {
     id("kotlin-kapt")
 }
 
-import java.util.Properties
-import java.io.FileInputStream
-
 android {
     namespace = "com.example.myloveapp"
     compileSdk = 36
-
-    // Load API key from local.properties
-    val localProperties = Properties()
-    val localPropertiesFile = rootProject.file("local.properties")
-    if (localPropertiesFile.exists()) {
-        localProperties.load(FileInputStream(localPropertiesFile))
-    }
-
-    // Get DeepSeek API key from local.properties (default to empty string if not found)
-    val deepseekApiKey = localProperties.getProperty("DEEPSEEK_API_KEY", "")
 
     defaultConfig {
         applicationId = "com.example.myloveapp"
@@ -30,9 +17,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Automatically pass DEEPSEEK_API_KEY from local.properties to BuildConfig
-        buildConfigField("String", "DEEPSEEK_API_KEY", "\"$deepseekApiKey\"")
     }
 
     buildTypes {
@@ -67,13 +51,21 @@ android {
         compose = true
         buildConfig = true
     }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.1"
-    }
-
-    // Enable kapt for Room
+    // Enable kapt for Room. The exported schema is what MigrationTestHelper loads.
     kapt {
         correctErrorTypes = true
+        arguments {
+            arg("room.schemaLocation", project.layout.projectDirectory.dir("schemas").asFile.absolutePath)
+        }
+    }
+    sourceSets {
+        getByName("androidTest").assets.srcDir(project.layout.projectDirectory.dir("schemas"))
+    }
+}
+
+tasks.configureEach {
+    if (name == "mergeDebugAndroidTestAssets" || name == "processDebugAndroidTestAssets") {
+        dependsOn("kaptDebugKotlin")
     }
 }
 
@@ -110,6 +102,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     kapt(libs.androidx.room.compiler)
+    androidTestImplementation(libs.androidx.room.testing)
 
     // Lottie for animated icons
     implementation(libs.lottie.compose)
