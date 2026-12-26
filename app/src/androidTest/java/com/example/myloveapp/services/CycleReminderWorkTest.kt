@@ -27,16 +27,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.FixMethodOrder
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class CycleReminderWorkTest {
     @get:Rule
     val testName = TestName()
@@ -81,16 +84,15 @@ class CycleReminderWorkTest {
         manager.cancel(CYCLE_LOG_NOTIFICATION_ID)
         manager.cancel(CYCLE_PERIOD_NOTIFICATION_ID)
         profile.setReminders(savedEnabled, profile.getProfile().discreetReminders)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            revokeNotifications()
-        }
+        // Do not pm-revoke POST_NOTIFICATIONS here. On API 33+ that kills the process
+        // ("permissions revoked") and the next test dies with no Java exception.
         Thread.setDefaultUncaughtExceptionHandler(previousCrashHandler)
     }
 
     @Test
-    fun permissionDeniedSchedulesNothingAndDoesNotCrash() {
+    fun aPermissionDeniedSchedulesNothingAndDoesNotCrash() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            revokeNotifications()
+            // Runs before any grant. Revoking a granted POST_NOTIFICATIONS kills the process.
             assertFalse(scheduler.notificationsAllowed())
         }
         scheduler.reschedule(
@@ -467,17 +469,6 @@ class CycleReminderWorkTest {
             it.state == WorkInfo.State.ENQUEUED ||
                 it.state == WorkInfo.State.BLOCKED ||
                 it.state == WorkInfo.State.RUNNING
-        }
-    }
-
-    private fun revokeNotifications() {
-        shell("pm revoke ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
-    }
-
-    private fun shell(command: String): String {
-        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        return output.use { descriptor ->
-            java.io.FileInputStream(descriptor.fileDescriptor).bufferedReader().readText()
         }
     }
 
