@@ -277,7 +277,7 @@ class MenstrualWorkflowInstrumentedTest {
                 return
             } catch (error: AssertionError) {
                 last = error.message.orEmpty().substringBefore("Semantics of the node").take(240)
-                compose.waitForIdle()
+                Thread.sleep(150)
             }
         }
         fail("$reason. $last")
@@ -297,7 +297,7 @@ class MenstrualWorkflowInstrumentedTest {
             } catch (error: AssertionError) {
                 last = error.message.orEmpty().substringBefore("Semantics of the node").take(240)
             }
-            compose.waitForIdle()
+            Thread.sleep(150)
         }
         fail("Timed out waiting for \"$text\". $last")
     }
@@ -361,7 +361,7 @@ class MenstrualWorkflowInstrumentedTest {
                 Log.i("CycleTest", "setup displayed day label=[$labelText]")
                 return
             }
-            compose.waitForIdle()
+            Thread.sleep(150)
         }
         fail("Day 1 of cycle was not shown after setup. label=[$labelText]")
     }
@@ -370,7 +370,7 @@ class MenstrualWorkflowInstrumentedTest {
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < 10_000) {
             if (condition()) return
-            compose.waitForIdle()
+            Thread.sleep(150)
         }
         fail(reason)
     }
