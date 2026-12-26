@@ -14,7 +14,8 @@ class CycleReminderReceiver : BroadcastReceiver() {
             } catch (_: Exception) {
                 // A failed recompute must not crash the process. Opening the app schedules again.
             } finally {
-                pending.finish()
+                // goAsync() is null when the receiver is invoked outside a real broadcast.
+                pending?.finish()
             }
         }.start()
     }
