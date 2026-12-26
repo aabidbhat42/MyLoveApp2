@@ -64,13 +64,7 @@ jobs:
             adb shell cmd alarm set-timezone UTC
             adb logcat -G 8M
             adb logcat -c
-            set +e
-            ./gradlew --max-workers=2 connectedDebugAndroidTest
-            code=$?
-            if [ "$code" -ne 0 ]; then
-              adb logcat -d -s CycleTest:I CycleSetup:I
-            fi
-            exit "$code"
+            ./gradlew --max-workers=2 connectedDebugAndroidTest || (adb logcat -d -s CycleTest:I CycleSetup:I; exit 1)
 
       - name: Build debug and release APKs
         if: ${{ always() && !cancelled() }}
