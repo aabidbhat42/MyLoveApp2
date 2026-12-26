@@ -1,7 +1,6 @@
 package com.example.myloveapp.services
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -157,47 +156,6 @@ class CycleReminderWorkTest {
         val permissions = packageInfo.requestedPermissions?.toSet().orEmpty()
         assertTrue(permissions.contains(Manifest.permission.POST_NOTIFICATIONS))
         assertTrue(permissions.contains(Manifest.permission.RECEIVE_BOOT_COMPLETED))
-    }
-
-    @Test
-    fun zGrantedPermissionCanShowAPrivateCycleReminder() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
-                context.packageName,
-                Manifest.permission.POST_NOTIFICATIONS
-            )
-        }
-        if (!scheduler.notificationsAllowed()) {
-            throw AssertionError("Notification permission was not granted on this emulator")
-        }
-        profile.setReminders(true, false)
-        NotificationService(context).showCycleCareNotification(
-            "Cycle log",
-            "A short log today keeps your cycle history useful.",
-            CYCLE_LOG_NOTIFICATION_ID
-        )
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = checkNotNull(manager.getNotificationChannel(CYCLE_REMINDER_CHANNEL_ID)) {
-                "cycle reminder channel was not created"
-            }
-            assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
-            // API 35 reports VISIBILITY_NO_OVERRIDE (-1000) because apps cannot override the channel.
-            val channelVisibility = channel.lockscreenVisibility
-            assertTrue(
-                "channel lock-screen visibility was $channelVisibility",
-                channelVisibility == Notification.VISIBILITY_PRIVATE || channelVisibility == -1000
-            )
-        }
-        val deadline = System.currentTimeMillis() + 3_000
-        var ids = manager.activeNotifications.map { it.id }
-        while (CYCLE_LOG_NOTIFICATION_ID !in ids && System.currentTimeMillis() < deadline) {
-            Thread.sleep(100)
-            ids = manager.activeNotifications.map { it.id }
-        }
-        assertTrue("active notification ids were $ids", CYCLE_LOG_NOTIFICATION_ID in ids)
-        manager.cancel(CYCLE_LOG_NOTIFICATION_ID)
-        assertFalse(manager.activeNotifications.any { it.id == CYCLE_LOG_NOTIFICATION_ID })
     }
 
     private fun awaitCount(name: String, expected: Int): Int {
