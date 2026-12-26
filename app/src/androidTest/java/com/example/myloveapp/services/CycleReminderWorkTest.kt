@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
 import com.example.myloveapp.repository.CycleProfileRepository
@@ -41,7 +42,7 @@ class CycleReminderWorkTest {
     fun setUp() {
         val config = Configuration.Builder()
             .setMinimumLoggingLevel(android.util.Log.DEBUG)
-            .setExecutor(androidx.work.impl.utils.SynchronousExecutor())
+            .setExecutor(SynchronousExecutor())
             .build()
         WorkManagerTestInitHelper.initializeTestWorkManager(context, config)
         scheduler = CycleCareScheduler(context)
@@ -169,13 +170,22 @@ class CycleReminderWorkTest {
         )
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = manager.getNotificationChannel(CYCLE_REMINDER_CHANNEL_ID)
-            assertNotNull(channel)
+            val channel = checkNotNull(manager.getNotificationChannel(CYCLE_REMINDER_CHANNEL_ID))
             assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
             assertEquals(Notification.VISIBILITY_PRIVATE, channel.lockscreenVisibility)
         }
-        val posted = manager.activeNotifications.any { it.id == CYCLE_LOG_NOTIFICATION_ID }
-        assertTrue(posted)
+        val posted = manager.activeNotifications.firstOrNull { it.id == CYCLE_LOG_NOTIFICATION_ID }
+        assertNotNull(posted)
+        assertEquals(Notification.VISIBILITY_PRIVATE, posted!!.notification.visibility)
+        assertNotNull(posted.notification.contentIntent)
+        val publicVersion = posted.notification.publicVersion
+        assertNotNull(publicVersion)
+        val lockScreen = "${publicVersion!!.extras.getCharSequence(Notification.EXTRA_TITLE)} ${
+            publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT)
+        }".lowercase()
+        listOf("period", "cycle", "pms", "bleed", "ovulation").forEach { word ->
+            assertFalse(lockScreen, lockScreen.contains(word))
+        }
         manager.cancel(CYCLE_LOG_NOTIFICATION_ID)
     }
 
@@ -229,8 +239,11 @@ class CycleReminderWorkTest {
     }
 
     private fun revokeNotifications() {
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
             "pm revoke ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}"
-        ).close()
+        )
+        output.use { descriptor ->
+            java.io.FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
+        }
     }
 }
