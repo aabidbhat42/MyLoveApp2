@@ -39,14 +39,14 @@ class CycleProfileRepository(
         )
     }
 
-    fun saveBaseline(cycleLength: Int, bleedingDays: Int) {
+    fun saveBaseline(cycleLength: Int, bleedingDays: Int): Boolean {
         require(cycleLength in 10..90)
         require(bleedingDays in 1..15)
-        preferences.edit()
+        return preferences.edit()
             .putInt(KEY_CYCLE_LENGTH, cycleLength)
             .putInt(KEY_BLEEDING_DAYS, bleedingDays)
             .putBoolean(KEY_SETUP_COMPLETE, true)
-            .apply()
+            .commit()
     }
 
     fun setReminders(enabled: Boolean, discreet: Boolean) {

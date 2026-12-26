@@ -328,7 +328,12 @@ class CycleTrackerViewModel(
                     return@launch
                 }
 
-                profileRepository.saveBaseline(typicalCycleLength, typicalBleedingDays)
+                if (!profileRepository.saveBaseline(typicalCycleLength, typicalBleedingDays)) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "The period was stored, but the cycle setup could not be saved on this device."
+                    )
+                    return@launch
+                }
                 updateFromCycles(repository.getAllCyclesList())
                 trainModel(updatedCycles, repository.getAllMoodsForTraining())
                 _uiState.value = _uiState.value.copy(

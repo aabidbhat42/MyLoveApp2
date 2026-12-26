@@ -58,14 +58,13 @@ fun CycleTrackerScreen(
     var cycleUnlocked by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(cycleState.error, cycleState.successMessage) {
+    LaunchedEffect(cycleState.error, cycleState.successMessage, cycleState.initialSetupComplete) {
         val message = cycleState.error ?: cycleState.successMessage
         if (!message.isNullOrBlank()) {
             cycleSnackbarHostState.showSnackbar(message)
-            if (cycleState.error != null) {
-                cycleViewModel.clearError()
-            } else {
-                cycleViewModel.clearSuccessMessage()
+            when {
+                cycleState.error != null && cycleState.initialSetupComplete -> cycleViewModel.clearError()
+                cycleState.error == null -> cycleViewModel.clearSuccessMessage()
             }
         }
     }
@@ -287,20 +286,20 @@ fun DashboardTab(
         ) { DatePicker(state = endDatePickerState) }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("cycle-dashboard-list"),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         if (cycleDisplay != null) {
-            item {
-                Text(
-                    "Day ${cycleDisplay.currentDay} of cycle",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.testTag("cycle-day-label")
-                )
-            }
+            Text(
+                "Day ${cycleDisplay.currentDay} of cycle",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("cycle-day-label")
+            )
+            Spacer(modifier = Modifier.height(12.dp))
         }
+        LazyColumn(
+            modifier = Modifier.weight(1f).testTag("cycle-dashboard-list"),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         if (requiresInitialSetup) {
             item {
                 Card(
@@ -512,6 +511,7 @@ fun DashboardTab(
                 onSetPin = onSetPin,
                 onClearPin = onClearPin
             )
+        }
         }
     }
 }

@@ -105,6 +105,9 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithTag("cycle-setup-save").performClick()
         Espresso.closeSoftKeyboard()
         assertSetupDisplayedCycle()
+        waitUntilOrDump("Setup dialog stayed open after the cycle was saved") {
+            compose.onAllNodes(hasTestTag("cycle-setup-dialog")).fetchSemanticsNodes().isEmpty()
+        }
 
         compose.onNodeWithText("Log").performClick()
         compose.onNodeWithText("Happy").performClick()
@@ -250,14 +253,26 @@ class MenstrualWorkflowInstrumentedTest {
 
     private fun assertSetupDisplayedCycle() {
         val start = System.currentTimeMillis()
+        var labelText = ""
         while (System.currentTimeMillis() - start < 12_000) {
-            if (compose.onAllNodes(hasTestTag("cycle-setup-error")).fetchSemanticsNodes().isNotEmpty()) {
-                error("Setup save was rejected. ${diagnosticDump().replace('\n', ' | ')}")
+            val errorNodes = compose.onAllNodes(hasTestTag("cycle-setup-error"), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+            if (errorNodes.isNotEmpty()) {
+                val message = errorNodes.joinToString(" ") { nodeText(it) }
+                error("Setup save was rejected: $message. ${oneLine(diagnosticDump())}")
             }
-            if (compose.onAllNodes(hasText("Day 1 of cycle")).fetchSemanticsNodes().isNotEmpty()) return
+            val labels = compose.onAllNodes(hasTestTag("cycle-day-label"), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+            labelText = labels.joinToString(" ") { nodeText(it) }
+            val dayShown = labelText.contains("Day 1 of cycle") ||
+                compose.onAllNodes(hasText("Day 1 of cycle"), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            if (dayShown) return
             compose.waitForIdle()
         }
-        error("Day 1 of cycle was not shown after setup. ${diagnosticDump().replace('\n', ' | ')}")
+        error(
+            "Day 1 of cycle was not shown after setup. label=[$labelText]. ${oneLine(diagnosticDump())}"
+        )
     }
 
     private fun waitUntilOrDump(reason: String, condition: () -> Boolean) {
@@ -266,8 +281,16 @@ class MenstrualWorkflowInstrumentedTest {
             if (condition()) return
             compose.waitForIdle()
         }
-        error("$reason. ${diagnosticDump().replace('\n', ' | ')}")
+        error("$reason. ${oneLine(diagnosticDump())}")
     }
+
+    private fun nodeText(node: androidx.compose.ui.semantics.SemanticsNode): String {
+        return node.config.getOrNull(SemanticsProperties.Text)
+            .orEmpty()
+            .joinToString(" ") { it.text }
+    }
+
+    private fun oneLine(value: String): String = value.replace("\n", " | ")
 
     private fun diagnosticDump(): String {
         val context = compose.activity
