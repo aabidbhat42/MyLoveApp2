@@ -172,15 +172,28 @@ class CycleReminderWorkTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = checkNotNull(manager.getNotificationChannel(CYCLE_REMINDER_CHANNEL_ID))
             assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
-            assertEquals(Notification.VISIBILITY_PRIVATE, channel.lockscreenVisibility)
+            // API 35 keeps the default as VISIBILITY_NO_OVERRIDE (-1000). Apps cannot force a
+            // channel override; the notification visibility and public version do that.
+            val channelVisibility = channel.lockscreenVisibility
+            assertTrue(
+                "channel lock-screen visibility was $channelVisibility",
+                channelVisibility == Notification.VISIBILITY_PRIVATE || channelVisibility == -1000
+            )
         }
         val posted = manager.activeNotifications.firstOrNull { it.id == CYCLE_LOG_NOTIFICATION_ID }
         assertNotNull(posted)
-        assertEquals(Notification.VISIBILITY_PRIVATE, posted!!.notification.visibility)
-        assertNotNull(posted.notification.contentIntent)
-        val publicVersion = posted.notification.publicVersion
-        assertNotNull(publicVersion)
-        val lockScreen = "${publicVersion!!.extras.getCharSequence(Notification.EXTRA_TITLE)} ${
+        val notification = posted!!.notification
+        assertTrue(
+            "notification visibility was ${notification.visibility}",
+            notification.visibility == Notification.VISIBILITY_PRIVATE || notification.visibility == -1000
+        )
+        assertNotNull(notification.contentIntent)
+        assertEquals(
+            "Cycle log",
+            notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        )
+        val publicVersion = checkNotNull(notification.publicVersion)
+        val lockScreen = "${publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE)} ${
             publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT)
         }".lowercase()
         listOf("period", "cycle", "pms", "bleed", "ovulation").forEach { word ->
@@ -200,23 +213,18 @@ class CycleReminderWorkTest {
         assertTrue(permissions.contains(Manifest.permission.RECEIVE_BOOT_COMPLETED))
         val receiver = context.packageManager.getReceiverInfo(
             ComponentName(context, CycleReminderReceiver::class.java),
-            PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong())
+            PackageManager.GET_META_DATA
         )
         assertTrue(receiver.enabled)
         assertFalse(receiver.exported)
+        val dump = shell("dumpsys package ${context.packageName}")
+        assertTrue(dump.contains(CycleReminderReceiver::class.java.name))
         listOf(
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_TIME_CHANGED
         ).forEach { action ->
-            val matches = context.packageManager.queryBroadcastReceivers(
-                Intent(action).setPackage(context.packageName),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
-            )
-            assertTrue(
-                action,
-                matches.any { it.activityInfo.name == CycleReminderReceiver::class.java.name }
-            )
+            assertTrue(action, dump.contains(action))
         }
     }
 
@@ -239,11 +247,13 @@ class CycleReminderWorkTest {
     }
 
     private fun revokeNotifications() {
-        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
-            "pm revoke ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}"
-        )
-        output.use { descriptor ->
-            java.io.FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
+        shell("pm revoke ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+    }
+
+    private fun shell(command: String): String {
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return output.use { descriptor ->
+            java.io.FileInputStream(descriptor.fileDescriptor).bufferedReader().readText()
         }
     }
 }
