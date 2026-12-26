@@ -1,5 +1,6 @@
 package com.example.myloveapp.data.database
 
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
@@ -144,14 +145,35 @@ class CycleMigrationTest {
             assertEquals(SymptomType.ACNE, saved.getValue(unlabeledId).symptomType)
             assertEquals(7, saved.size)
 
-            assertEquals(1, database.cycleDao().deleteCycle(SECOND_ID))
+            // A period that still has mood or symptom rows is not removed.
+            assertEquals(0, database.cycleDao().deleteCycle(SECOND_ID))
+            assertEquals(SECOND_ID, database.cycleDao().getCycleById(SECOND_ID)?.id)
+            assertTrue(database.moodDao().getAllMoodsForTraining().any { it.id == 22L })
+            assertTrue(database.symptomDao().getAllSymptomsForBackup().any { it.id == 103L })
+
+            database.cycleDao().deletePeriodAndEntries(SECOND_ID)
             assertNull(database.cycleDao().getCycleById(SECOND_ID))
             val remainingMoods = database.moodDao().getAllMoodsForTraining()
             val remainingSymptoms = database.symptomDao().getAllSymptomsForBackup()
             assertFalse(remainingMoods.any { it.cycleId == SECOND_ID || it.id == 22L })
             assertFalse(remainingSymptoms.any { it.cycleId == SECOND_ID || it.id == 103L })
-            assertTrue(remainingMoods.any { it.id == 21L })
-            assertTrue(remainingSymptoms.any { it.id == 101L })
+            assertTrue(remainingMoods.any { it.id == 21L && it.cycleId == COMPLETED_ID })
+            assertTrue(remainingSymptoms.any { it.id == 101L && it.cycleId == COMPLETED_ID })
+            assertTrue(remainingSymptoms.any { it.id == customId && it.customLabel == "jaw pain" })
+
+            try {
+                database.symptomDao().insertSymptom(
+                    Symptom(
+                        cycleId = 999L,
+                        date = FEB_27,
+                        symptomType = SymptomType.CRAMPS,
+                        intensity = 1
+                    )
+                )
+                fail("A symptom must keep its foreign key to an existing period")
+            } catch (error: SQLiteConstraintException) {
+                assertTrue(error.message.orEmpty(), error.message.orEmpty().contains("FOREIGN KEY"))
+            }
         }
     }
 
