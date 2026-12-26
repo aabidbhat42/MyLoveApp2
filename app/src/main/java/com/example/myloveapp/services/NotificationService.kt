@@ -191,7 +191,9 @@ class NotificationService(private val context: Context) {
                 return
             }
             ensureCycleReminderChannel()
+            Log.i(TAG, "Posting cycle reminder $notificationId")
             notificationManager.notify(notificationId, buildCycleCareNotification(title, message))
+            Log.i(TAG, "Posted cycle reminder $notificationId")
         } catch (e: SecurityException) {
             Log.w(TAG, "Cycle reminder permission denied: ${e.message}")
         } catch (e: RuntimeException) {
@@ -213,27 +215,40 @@ class NotificationService(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val publicText = cycleReminderLockScreenText()
-        // Plain status-bar asset. The adaptive launcher icon makes the system
-        // kill the process with "Couldn't create icon".
+        // Density-bucket status icon. A nodpi bitmap is treated as its pixel size in dp
+        // and SystemUI can kill the process while creating the status-bar icon.
+        // No BigTextStyle: its RemoteViews are inflated in the system process and a
+        // failure there is delivered later as a process-killing RemoteServiceException.
         val icon = R.drawable.ic_stat_reminder
-        val publicVersion = NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
+        val publicVersion = baseCycleNotification()
             .setSmallIcon(icon)
             .setContentTitle(publicText.first)
             .setContentText(publicText.second)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .build()
-        return NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
+        val built = baseCycleNotification()
             .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(Notification.PRIORITY_DEFAULT)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            built.setOnlyAlertOnce(true)
+        }
+        return built.build().apply {
+            flags = flags or Notification.FLAG_ONLY_ALERT_ONCE or Notification.FLAG_AUTO_CANCEL
+        }
+    }
+
+    private fun baseCycleNotification(): Notification.Builder {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
+        } else {
+            Notification.Builder(context)
+        }
     }
 
     private fun ensureCycleReminderChannel() {

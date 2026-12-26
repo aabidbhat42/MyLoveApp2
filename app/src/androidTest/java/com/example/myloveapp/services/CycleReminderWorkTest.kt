@@ -27,7 +27,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneId
@@ -36,6 +38,9 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class CycleReminderWorkTest {
+    @get:Rule
+    val testName = TestName()
+
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val profile = CycleProfileRepository(context)
     private var savedEnabled = false
@@ -49,13 +54,22 @@ class CycleReminderWorkTest {
             Log.e("CycleReminderStep", "uncaught ${thread.name}: ${error.stackTraceToString()}")
             previousCrashHandler?.uncaughtException(thread, error)
         }
-        val config = Configuration.Builder()
-            .setMinimumLoggingLevel(android.util.Log.DEBUG)
-            .setExecutor(SynchronousExecutor())
-            .build()
-        WorkManagerTestInitHelper.initializeTestWorkManager(context, config)
+        if (!workManagerReady) {
+            val config = Configuration.Builder()
+                .setMinimumLoggingLevel(android.util.Log.DEBUG)
+                .setExecutor(SynchronousExecutor())
+                .setInitializationExceptionHandler { error ->
+                    Log.e("CycleReminderStep", "workmanager init: ${error.stackTraceToString()}")
+                }
+                .build()
+            // A second test WorkManager opens another connection to the same file and the
+            // process can die on the next test with no Java stack.
+            WorkManagerTestInitHelper.initializeTestWorkManager(context, config)
+            workManagerReady = true
+        }
         scheduler = CycleCareScheduler(context)
         savedEnabled = profile.getProfile().remindersEnabled
+        step("begin ${testName.methodName}")
     }
 
     @After
@@ -465,5 +479,10 @@ class CycleReminderWorkTest {
         return output.use { descriptor ->
             java.io.FileInputStream(descriptor.fileDescriptor).bufferedReader().readText()
         }
+    }
+
+    private companion object {
+        @Volatile
+        var workManagerReady = false
     }
 }

@@ -27,6 +27,8 @@ class CycleCareScheduler(context: Context) {
     private val workManager = WorkManager.getInstance(appContext)
     private val notifications = NotificationManagerCompat.from(appContext)
 
+    private val gate = Any()
+
     fun notificationsAllowed(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -46,7 +48,7 @@ class CycleCareScheduler(context: Context) {
         now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
         notificationsAllowed: Boolean = notificationsAllowed(),
         elapsedRealtime: Long = SystemClock.elapsedRealtime()
-    ) {
+    ) = synchronized(gate) {
         val planned = planCycleReminders(
             now = now,
             enabled = enabled,
@@ -67,7 +69,8 @@ class CycleCareScheduler(context: Context) {
         }
         val activeIds = try {
             notifications.activeNotifications.map { it.id }.toSet()
-        } catch (_: SecurityException) {
+        } catch (error: RuntimeException) {
+            android.util.Log.e("CycleReminder", "Could not read active reminders", error)
             emptySet()
         }
         listOf(CYCLE_LOG_REMINDER, CYCLE_PERIOD_REMINDER).forEach { workName ->
@@ -75,29 +78,34 @@ class CycleCareScheduler(context: Context) {
                 now, enabled, discreet, notificationsAllowed, nextPeriod, inPmsWindow, workName
             )
             val notificationId = cycleReminderNotificationId(workName)
-            if (due == null) {
-                notifications.cancel(notificationId)
-            } else if (notificationId in activeIds) {
-                NotificationService(appContext).showCycleCareNotification(
-                    due.title,
-                    due.message,
-                    notificationId
-                )
+            try {
+                if (due == null) {
+                    notifications.cancel(notificationId)
+                } else if (notificationId in activeIds) {
+                    NotificationService(appContext).showCycleCareNotification(
+                        due.title,
+                        due.message,
+                        notificationId
+                    )
+                }
+            } catch (error: RuntimeException) {
+                android.util.Log.e("CycleReminder", "Could not update reminder $notificationId", error)
             }
         }
     }
 
-    fun refreshFromStoredRecords(now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())) {
-        val profile = CycleProfileRepository(appContext).getProfile()
-        val prediction = storedPrediction(now.toLocalDate())
-        reschedule(
-            profile.remindersEnabled,
-            profile.discreetReminders,
-            prediction.nextPeriod,
-            prediction.inPmsWindow,
-            now
-        )
-    }
+    fun refreshFromStoredRecords(now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())) =
+        synchronized(gate) {
+            val profile = CycleProfileRepository(appContext).getProfile()
+            val prediction = storedPrediction(now.toLocalDate())
+            reschedule(
+                profile.remindersEnabled,
+                profile.discreetReminders,
+                prediction.nextPeriod,
+                prediction.inPmsWindow,
+                now
+            )
+        }
 
     /** Fresh copy for a reminder that is due now, or null when the saved text must not be shown. */
     fun reminderDueNow(
@@ -138,7 +146,7 @@ class CycleCareScheduler(context: Context) {
     fun scheduleFollowingLogReminder(
         elapsedRealtime: Long = SystemClock.elapsedRealtime(),
         notificationsAllowed: Boolean = notificationsAllowed()
-    ) {
+    ) = synchronized(gate) {
         val profile = CycleProfileRepository(appContext).getProfile()
         val now = ZonedDateTime.now(ZoneId.systemDefault())
         val next = planCycleReminders(
