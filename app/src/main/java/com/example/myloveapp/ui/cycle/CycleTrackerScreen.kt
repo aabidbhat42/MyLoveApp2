@@ -154,9 +154,11 @@ fun CycleTrackerScreen(
                     discreetReminders = cycleState.discreetReminders,
                     pinEnabled = cycleState.pinEnabled,
                     requiresInitialSetup = !cycleState.initialSetupComplete,
+                    setupError = cycleState.error,
                     onSetUpTracking = { start, end, cycleLength, bleedingDays ->
                         cycleViewModel.setUpTracking(start, end, cycleLength, bleedingDays)
                     },
+                    onClearSetupError = { cycleViewModel.clearError() },
                     onLogPeriodStart = { date -> cycleViewModel.logPeriodStart(date) },
                     onLogPeriodEnd = { date -> cycleViewModel.logPeriodEnd(date) },
                     onRemindersChange = { enabled, discreet ->
@@ -214,7 +216,9 @@ fun DashboardTab(
     discreetReminders: Boolean,
     pinEnabled: Boolean,
     requiresInitialSetup: Boolean,
+    setupError: String?,
     onSetUpTracking: (Long, Long?, Int, Int) -> Unit,
+    onClearSetupError: () -> Unit,
     onLogPeriodStart: (Long) -> Unit,
     onLogPeriodEnd: (Long) -> Unit,
     onRemindersChange: (Boolean, Boolean) -> Unit,
@@ -224,6 +228,9 @@ fun DashboardTab(
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showEndDatePicker by remember { mutableStateOf(false) }
     var showSetupDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(requiresInitialSetup) {
+        if (!requiresInitialSetup) showSetupDialog = false
+    }
     val todayPickerMillis = remember {
         com.example.myloveapp.services.localDateToUtcDateMillis(
             LocalDate.now(ZoneId.systemDefault())
@@ -234,10 +241,10 @@ fun DashboardTab(
 
     if (showSetupDialog) {
         CycleSetupDialog(
+            errorMessage = setupError,
             onDismiss = { showSetupDialog = false },
             onSave = { start, end, cycleLength, bleedingDays ->
                 onSetUpTracking(start, end, cycleLength, bleedingDays)
-                showSetupDialog = false
             }
         )
     }
@@ -280,7 +287,7 @@ fun DashboardTab(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("cycle-dashboard-list"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (requiresInitialSetup) {
@@ -300,7 +307,10 @@ fun DashboardTab(
                             fontSize = 14.sp
                         )
                         Button(
-                            onClick = { showSetupDialog = true },
+                            onClick = {
+                                onClearSetupError()
+                                showSetupDialog = true
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Set up tracking") }
                     }
@@ -336,7 +346,8 @@ fun DashboardTab(
                         Text(
                             "Day ${cycleDisplay.currentDay} of cycle",
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("cycle-day-label")
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         cycleDisplay.phase?.let { phase ->
@@ -504,11 +515,34 @@ fun DashboardTab(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CycleSetupDialog(
+    errorMessage: String?,
     onDismiss: () -> Unit,
     onSave: (Long, Long?, Int, Int) -> Unit
 ) {
-    val startPickerState = rememberDatePickerState()
-    val endPickerState = rememberDatePickerState()
+    val today = remember { LocalDate.now(ZoneId.systemDefault()) }
+    val todayMillis = remember {
+        com.example.myloveapp.services.localDateToUtcDateMillis(today)
+    }
+    val selectableDates = remember(todayMillis) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                val selected = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                return !selected.isAfter(today)
+            }
+            override fun isSelectableYear(year: Int): Boolean = year <= today.year
+        }
+    }
+    val yearRange = remember(today) { (today.year - 1)..today.year }
+    val startPickerState = rememberDatePickerState(
+        initialDisplayedMonthMillis = todayMillis,
+        yearRange = yearRange,
+        selectableDates = selectableDates
+    )
+    val endPickerState = rememberDatePickerState(
+        initialDisplayedMonthMillis = todayMillis,
+        yearRange = yearRange,
+        selectableDates = selectableDates
+    )
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
     var cycleLengthText by remember { mutableStateOf("") }
@@ -525,10 +559,19 @@ private fun CycleSetupDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("cycle-setup-dialog"),
         title = { Text("Set up cycle tracking") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Use the first day of your most recent period and your usual cycle lengths.")
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp,
+                        modifier = Modifier.testTag("cycle-setup-error")
+                    )
+                }
                 OutlinedButton(
                     onClick = { showStartPicker = true },
                     modifier = Modifier.fillMaxWidth()
@@ -588,6 +631,10 @@ private fun CycleSetupDialog(
                     val start = startPickerState.selectedDateMillis ?: return@TextButton
                     val length = cycleLength ?: return@TextButton
                     val bleeding = bleedingDays ?: return@TextButton
+                    android.util.Log.i(
+                        "CycleSetup",
+                        "confirm clicked start=$start end=${endPickerState.selectedDateMillis} length=$length bleeding=$bleeding ended=$periodHasEnded"
+                    )
                     onSave(start, if (periodHasEnded == true) endPickerState.selectedDateMillis else null, length, bleeding)
                 }
             ) { Text("Save starting data") }
@@ -781,7 +828,7 @@ fun LogTab(
                             selected = selectedSymptom == symptom,
                             onClick = { selectedSymptom = symptom },
                             label = { Text(symptom.displayName, fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).testTag("symptom-${symptom.name}")
                         )
                     }
                 }
@@ -946,7 +993,8 @@ fun HistoryTab(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = symptomLabel(symptom),
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("history-symptom")
                         )
                         Text(
                             text = "Intensity: ${symptom.intensity}/5",

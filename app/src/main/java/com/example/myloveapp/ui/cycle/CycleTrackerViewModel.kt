@@ -32,6 +32,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import android.util.Log
+
+private const val SETUP_LOG = "CycleSetup"
 
 class CycleTrackerViewModel(
     private val repository: CycleRepository,
@@ -243,6 +246,12 @@ class CycleTrackerViewModel(
     ) {
         viewModelScope.launch {
             try {
+                Log.i(
+                    SETUP_LOG,
+                    "dialog save rawStart=$lastPeriodStartDateMillis rawEnd=$lastPeriodEndDateMillis " +
+                        "length=$typicalCycleLength bleeding=$typicalBleedingDays"
+                )
+                _uiState.value = _uiState.value.copy(error = null)
                 if (typicalCycleLength !in 10..90) {
                     _uiState.value = _uiState.value.copy(error = "Enter a usual cycle length from 10 to 90 days.")
                     return@launch
@@ -255,7 +264,9 @@ class CycleTrackerViewModel(
                 val today = LocalDate.now(ZoneId.systemDefault())
                 val startDateMillis = datePickerMillisToUtcDateMillis(lastPeriodStartDateMillis)
                 val startDate = Instant.ofEpochMilli(startDateMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                Log.i(SETUP_LOG, "normalized start=$startDate ($startDateMillis) today=$today zone=${ZoneId.systemDefault()}")
                 if (startDate.isAfter(today)) {
+                    Log.w(SETUP_LOG, "rejected future start $startDate")
                     _uiState.value = _uiState.value.copy(error = "Last period start date cannot be in the future.")
                     return@launch
                 }
@@ -265,6 +276,7 @@ class CycleTrackerViewModel(
                     Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
                 }
                 if (endDate != null && (endDate.isBefore(startDate) || endDate.isAfter(today))) {
+                    Log.w(SETUP_LOG, "rejected end $endDate")
                     _uiState.value = _uiState.value.copy(
                         error = "Choose a period end date between its start date and today."
                     )
@@ -278,22 +290,46 @@ class CycleTrackerViewModel(
                     typicalCycleLength = typicalCycleLength
                 )
                 if (plan.error != null) {
+                    Log.w(SETUP_LOG, "plan rejected: ${plan.error}")
                     _uiState.value = _uiState.value.copy(error = plan.error)
                     return@launch
                 }
                 plan.cycleToInsert?.let { cycle ->
-                    if (repository.insertCycleIfNoOverlap(cycle) == -1L) {
+                    val insertedId = repository.insertCycleIfNoOverlap(cycle)
+                    Log.i(SETUP_LOG, "insert id=$insertedId start=${cycle.startDate} end=${cycle.endDate}")
+                    if (insertedId == -1L) {
                         _uiState.value = _uiState.value.copy(
                             error = "This period overlaps an existing record. Check History."
                         )
                         return@launch
                     }
                 }
-                plan.cycleToUpdate?.let { cycle -> repository.updateCycle(cycle) }
+                plan.cycleToUpdate?.let { cycle ->
+                    Log.i(SETUP_LOG, "update id=${cycle.id} start=${cycle.startDate} end=${cycle.endDate}")
+                    repository.updateCycle(cycle)
+                }
+
+                val updatedCycles = repository.getAllCyclesList()
+                Log.i(
+                    SETUP_LOG,
+                    "stored=${updatedCycles.joinToString { "#${it.id} ${it.startDate}->${it.endDate}" }}"
+                )
+                if (updatedCycles.isEmpty()) {
+                    _uiState.value = _uiState.value.copy(error = "The starting period was not stored.")
+                    return@launch
+                }
+                updateFromCycles(updatedCycles)
+                val display = _currentCycleDisplay.value
+                Log.i(SETUP_LOG, "displayDay=${display?.currentDay} phase=${display?.phase}")
+                if (display == null) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "The period was stored, but no current cycle day could be calculated."
+                    )
+                    return@launch
+                }
 
                 profileRepository.saveBaseline(typicalCycleLength, typicalBleedingDays)
-                val updatedCycles = repository.getAllCyclesList()
-                updateFromCycles(updatedCycles)
+                updateFromCycles(repository.getAllCyclesList())
                 trainModel(updatedCycles, repository.getAllMoodsForTraining())
                 _uiState.value = _uiState.value.copy(
                     avgCycleLength = cycleTrackerService.estimateCycleLength(
@@ -302,9 +338,12 @@ class CycleTrackerViewModel(
                     ),
                     typicalBleedingDays = typicalBleedingDays,
                     initialSetupComplete = true,
+                    error = null,
                     successMessage = "Cycle tracking is set up with your starting data."
                 )
+                Log.i(SETUP_LOG, "setup complete day=${_currentCycleDisplay.value?.currentDay}")
             } catch (e: Exception) {
+                Log.e(SETUP_LOG, "setup failed", e)
                 _uiState.value = _uiState.value.copy(
                     error = "Could not save your cycle setup: ${e.message}"
                 )

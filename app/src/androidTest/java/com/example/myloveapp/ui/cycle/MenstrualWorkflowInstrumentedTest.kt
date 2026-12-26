@@ -1,9 +1,13 @@
 package com.example.myloveapp.ui.cycle
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -65,24 +69,46 @@ class MenstrualWorkflowInstrumentedTest {
 
         compose.onNodeWithText("Choose period start date").performClick()
         val today = LocalDate.now()
-        // Material3 merges each day into one button whose text is the full date, not the numeral.
-        val dayLabel = today.format(DateTimeFormatter.ofPattern("MMMM d,", Locale.US))
-        compose.onAllNodes(hasText(dayLabel, substring = true) and hasClickAction())[0].performClick()
+        waitUntilOrDump("Today's date was not selectable in the setup calendar") {
+            compose.onAllNodes(hasTodayDate(today) and hasClickAction() and isEnabled())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val todayNodes = compose.onAllNodes(
+            hasTodayDate(today) and hasClickAction() and isEnabled() and hasText("Today", substring = true)
+        )
+        val dayNodes = if (todayNodes.fetchSemanticsNodes().isNotEmpty()) {
+            todayNodes
+        } else {
+            compose.onAllNodes(hasTodayDate(today) and hasClickAction() and isEnabled())
+        }
+        dayNodes[dayNodes.fetchSemanticsNodes().lastIndex].performClick()
         compose.onNodeWithText("Choose date").performClick()
+
+        waitUntilOrDump("Start button did not show ${today.dayOfMonth} ${today.year}") {
+            compose.onAllNodes(hasText("Period started:", substring = true)).fetchSemanticsNodes().any { node ->
+                val text = node.config.getOrNull(SemanticsProperties.Text)
+                    .orEmpty()
+                    .joinToString(" ") { it.text }
+                text.contains(today.year.toString()) &&
+                    Regex("(?<!\\d)${today.dayOfMonth}(?!\\d)").containsMatchIn(text)
+            }
+        }
 
         compose.onNodeWithTag("setup-cycle-length").performTextInput("28")
         compose.onNodeWithTag("setup-period-length").performTextInput("5")
         compose.onNodeWithText("Still ongoing").performClick()
-        compose.onNodeWithTag("cycle-setup-save").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(hasText("Day 1 of cycle")).fetchSemanticsNodes().isNotEmpty()
+        waitUntilOrDump("Setup save stayed disabled") {
+            compose.onAllNodes(hasTestTag("cycle-setup-save") and isEnabled())
+                .fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithTag("cycle-setup-save").performClick()
+        assertSetupDisplayedCycle()
 
         compose.onNodeWithText("Log").performClick()
         compose.onNodeWithText("Happy").performClick()
         compose.onNodeWithTag("log-mood-submit").performClick()
-        reveal("Cramps", "cycle-log-list")
-        compose.onNode(hasText("Cramps") and hasClickAction()).performClick()
+        revealTag("symptom-CRAMPS", "cycle-log-list")
+        compose.onNodeWithTag("symptom-CRAMPS").performClick()
         revealTag("log-symptom-submit", "cycle-log-list")
         compose.onNodeWithTag("log-symptom-submit").assertIsEnabled().performClick()
         val loggingContext = compose.activity
@@ -193,7 +219,7 @@ class MenstrualWorkflowInstrumentedTest {
         if (found()) return true
         val list = compose.onAllNodes(hasTestTag(listTag))
         if (list.fetchSemanticsNodes().isEmpty()) return false
-        repeat(6) {
+        repeat(16) {
             list[0].performTouchInput { swipeUp(startY = bottom * 0.62f, endY = bottom * 0.42f) }
             compose.waitForIdle()
             if (found()) return true
@@ -204,5 +230,56 @@ class MenstrualWorkflowInstrumentedTest {
             if (found()) return true
         }
         return found()
+    }
+
+    private fun hasTodayDate(today: LocalDate): SemanticsMatcher {
+        val monthName = today.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+        val day = today.dayOfMonth.toString()
+        val year = today.year.toString()
+        return SemanticsMatcher("calendar day $monthName $day $year") { node ->
+            val text = node.config.getOrNull(SemanticsProperties.Text)
+                .orEmpty()
+                .joinToString(" ") { it.text }
+            text.contains(monthName) &&
+                text.contains(year) &&
+                Regex("(?<!\\d)$day(?!\\d)").containsMatchIn(text)
+        }
+    }
+
+    private fun assertSetupDisplayedCycle() {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 12_000) {
+            if (compose.onAllNodes(hasTestTag("cycle-setup-error")).fetchSemanticsNodes().isNotEmpty()) {
+                error("Setup save was rejected.\n${diagnosticDump()}")
+            }
+            if (compose.onAllNodes(hasText("Day 1 of cycle")).fetchSemanticsNodes().isNotEmpty()) return
+            compose.waitForIdle()
+        }
+        error("Day 1 of cycle was not shown after setup.\n${diagnosticDump()}")
+    }
+
+    private fun waitUntilOrDump(reason: String, condition: () -> Boolean) {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 10_000) {
+            if (condition()) return
+            compose.waitForIdle()
+        }
+        error("$reason\n${diagnosticDump()}")
+    }
+
+    private fun diagnosticDump(): String {
+        val context = compose.activity
+        val cycles = runBlocking {
+            CycleDatabase.getDatabase(context).cycleDao().getAllCyclesList().joinToString { cycle ->
+                "#${cycle.id} start=${cycle.startDate} end=${cycle.endDate}"
+            }
+        }
+        val profile = context.getSharedPreferences("cycle_tracking_profile", 0).all
+        val tree = compose.onRoot().printToString()
+        val interesting = tree.lineSequence().filter { line ->
+            listOf("Day ", "Period", "overlap", "future", "Set up", "Save", "Could not", "Choose", "Text =")
+                .any { token -> line.contains(token, ignoreCase = true) }
+        }.take(80).joinToString("\n")
+        return "cycles=[$cycles]\nprofile=$profile\n$interesting"
     }
 }

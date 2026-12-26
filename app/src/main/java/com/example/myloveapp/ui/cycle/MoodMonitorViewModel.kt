@@ -122,6 +122,7 @@ class MoodMonitorViewModel(
                     customLabel = customLabel?.trim()?.takeIf { it.isNotEmpty() }
                 )
                 repository.insertSymptom(symptom)
+                android.util.Log.i("CycleSetup", "symptom stored type=$symptomType cycle=${cycle.id} date=${symptom.date}")
                 _uiState.value = _uiState.value.copy(successMessage = "Symptom logged successfully", error = null)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = "Error logging symptom: ${e.message}")
