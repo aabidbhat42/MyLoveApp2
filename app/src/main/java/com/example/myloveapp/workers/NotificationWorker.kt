@@ -27,7 +27,7 @@ class NotificationWorker(
             val title = inputData.getString("title") ?: "My Love"
             val message = inputData.getString("message") ?: "Reminder"
             if (preferenceId == CYCLE_LOG_REMINDER || preferenceId == CYCLE_PERIOD_REMINDER) {
-                deliverCycleReminder(preferenceId, title, message)
+                deliverCycleReminder(preferenceId)
             } else {
                 NotificationService(applicationContext).showNotification(title, message)
             }
@@ -37,7 +37,7 @@ class NotificationWorker(
         }
     }
 
-    private fun deliverCycleReminder(preferenceId: String, title: String, message: String) {
+    private fun deliverCycleReminder(preferenceId: String) {
         val scheduler = CycleCareScheduler(applicationContext)
         val profile = CycleProfileRepository(applicationContext).getProfile()
         val deliver = shouldDeliverScheduledReminder(
@@ -46,13 +46,14 @@ class NotificationWorker(
             remindersEnabled = profile.remindersEnabled,
             notificationsAllowed = scheduler.notificationsAllowed()
         )
-        if (!deliver) {
+        val current = if (deliver) scheduler.reminderDueNow(preferenceId) else null
+        if (current == null) {
             scheduler.refreshFromStoredRecords()
             return
         }
         NotificationService(applicationContext).showCycleCareNotification(
-            title,
-            message,
+            current.title,
+            current.message,
             cycleReminderNotificationId(preferenceId)
         )
         if (preferenceId == CYCLE_LOG_REMINDER) {

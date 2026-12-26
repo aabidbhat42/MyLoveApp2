@@ -1,10 +1,15 @@
 package com.example.myloveapp.services
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
@@ -13,11 +18,13 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
+import com.example.myloveapp.MainActivity
 import com.example.myloveapp.repository.CycleProfileRepository
 import com.example.myloveapp.workers.NotificationWorker
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -156,6 +163,129 @@ class CycleReminderWorkTest {
         val permissions = packageInfo.requestedPermissions?.toSet().orEmpty()
         assertTrue(permissions.contains(Manifest.permission.POST_NOTIFICATIONS))
         assertTrue(permissions.contains(Manifest.permission.RECEIVE_BOOT_COMPLETED))
+        val receiver = context.packageManager.getReceiverInfo(
+            ComponentName(context, CycleReminderReceiver::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertTrue(receiver.enabled)
+        assertFalse(receiver.exported)
+        listOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED
+        ).forEach { action ->
+            val names = context.packageManager.queryBroadcastReceivers(
+                Intent(action).setPackage(context.packageName),
+                PackageManager.MATCH_ALL
+            ).map { it.activityInfo.name }
+            assertTrue("$action -> $names", names.contains(CycleReminderReceiver::class.java.name))
+        }
+    }
+
+    @Test
+    fun bootTimezoneAndClockBroadcastsRescheduleOnce() {
+        profile.setReminders(true, true)
+        val receiver = CycleReminderReceiver()
+        listOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED
+        ).forEach { action ->
+            repeat(2) { deliverBroadcast(receiver, action) }
+        }
+        assertEquals(1, awaitCount(CYCLE_LOG_REMINDER, 1))
+        assertEquals(0, awaitCount(CYCLE_PERIOD_REMINDER, 0))
+    }
+
+    @Test
+    fun broadcastsDoNothingWhenRemindersAreOff() {
+        profile.setReminders(false, true)
+        val receiver = CycleReminderReceiver()
+        deliverBroadcast(receiver, Intent.ACTION_BOOT_COMPLETED)
+        deliverBroadcast(receiver, Intent.ACTION_TIMEZONE_CHANGED)
+        deliverBroadcast(receiver, Intent.ACTION_TIME_CHANGED)
+        assertEquals(0, awaitCount(CYCLE_LOG_REMINDER, 0))
+        assertEquals(0, awaitCount(CYCLE_PERIOD_REMINDER, 0))
+    }
+
+    @Test
+    fun cycleNotificationUsesPrivateTextAndAnImmutableCycleIntent() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+                context.packageName,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+        assertTrue(scheduler.notificationsAllowed())
+        val service = NotificationService(context)
+        val built = service.buildCycleCareNotification(
+            "Cycle log",
+            "A short log today keeps your cycle history useful."
+        )
+        assertEquals(Notification.VISIBILITY_PRIVATE, built.visibility)
+        assertEquals("Cycle log", built.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertTrue(built.flags and Notification.FLAG_AUTO_CANCEL != 0)
+        assertTrue(built.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        val publicVersion = checkNotNull(built.publicVersion)
+        val lockScreen = "${publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE)} ${
+            publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT)
+        }".lowercase()
+        listOf("period", "cycle", "pms", "bleed", "ovulation").forEach { word ->
+            assertFalse(lockScreen, lockScreen.contains(word))
+        }
+        assertNotNull(built.contentIntent)
+        val same = PendingIntent.getActivity(
+            context,
+            CYCLE_REMINDER_CONTENT_REQUEST,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        assertNotNull(same)
+        val launch = Intent(context, MainActivity::class.java).apply {
+            putExtra(EXTRA_OPEN_CYCLE, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val scenario = ActivityScenario.launch<MainActivity>(launch)
+        try {
+            scenario.onActivity { activity ->
+                assertTrue(activity.intent.getBooleanExtra(EXTRA_OPEN_CYCLE, false))
+            }
+        } finally {
+            scenario.close()
+        }
+
+        service.showCycleCareNotification(
+            "Cycle log",
+            "A short log today keeps your cycle history useful.",
+            CYCLE_LOG_NOTIFICATION_ID
+        )
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = checkNotNull(manager.getNotificationChannel(CYCLE_REMINDER_CHANNEL_ID)) {
+                "cycle reminder channel was not created"
+            }
+            assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
+            val channelVisibility = channel.lockscreenVisibility
+            assertTrue(
+                "channel lock-screen visibility was $channelVisibility",
+                channelVisibility == Notification.VISIBILITY_PRIVATE || channelVisibility == -1000
+            )
+        }
+        val deadline = System.currentTimeMillis() + 3_000
+        var ids = manager.activeNotifications.map { it.id }
+        while (CYCLE_LOG_NOTIFICATION_ID !in ids && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100)
+            ids = manager.activeNotifications.map { it.id }
+        }
+        assertTrue("active notification ids were $ids", CYCLE_LOG_NOTIFICATION_ID in ids)
+        manager.cancel(CYCLE_LOG_NOTIFICATION_ID)
+        assertFalse(manager.activeNotifications.any { it.id == CYCLE_LOG_NOTIFICATION_ID })
+    }
+
+    private fun deliverBroadcast(receiver: CycleReminderReceiver, action: String) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            receiver.onReceive(context, Intent(action))
+        }
     }
 
     private fun awaitCount(name: String, expected: Int): Int {

@@ -123,6 +123,41 @@ class CycleReminderPlannerTest {
     }
 
     @Test
+    fun timezoneChangeAfterADueReminderDropsStaleTextAndKeepsTheFuturePlan() {
+        val india = ZoneId.of("Asia/Kolkata")
+        val losAngeles = ZoneId.of("America/Los_Angeles")
+        val nextPeriod = LocalDate.parse("2026-03-10")
+        val dueInIndia = ZonedDateTime.of(2026, 3, 9, 9, 30, 0, 0, india)
+        val shown = cycleReminderDueNow(dueInIndia, true, false, true, nextPeriod, false, CYCLE_PERIOD_REMINDER)
+        assertEquals("Cycle estimate", shown?.title)
+        assertEquals("Your estimated period is tomorrow. Timing can vary.", shown?.message)
+
+        val afterZoneChange = dueInIndia.withZoneSameInstant(losAngeles)
+        assertEquals(null, cycleReminderDueNow(afterZoneChange, true, false, true, nextPeriod, false, CYCLE_PERIOD_REMINDER))
+        val eveningLog = cycleReminderDueNow(afterZoneChange, true, false, true, nextPeriod, false, CYCLE_LOG_REMINDER)
+        assertEquals("Cycle log", eveningLog?.title)
+        assertFalse(eveningLog?.message.orEmpty().contains("tomorrow"))
+        val stillPlanned = planCycleReminders(afterZoneChange, true, false, true, nextPeriod, false)
+        assertEquals(listOf(CYCLE_LOG_REMINDER, CYCLE_PERIOD_REMINDER), stillPlanned.map { it.workName })
+        assertTrue(stillPlanned.all { it.delayMillis > Duration.ofHours(11).toMillis() })
+        assertTrue(stillPlanned.none { it.message == shown?.message && it.delayMillis == 0L })
+    }
+
+    @Test
+    fun eveningReminderIsNotShownAgainTheNextLocalMorning() {
+        val india = ZoneId.of("Asia/Kolkata")
+        val evening = ZonedDateTime.of(2026, 3, 9, 20, 30, 0, 0, india)
+        val shown = cycleReminderDueNow(evening, true, true, true, null, false, CYCLE_LOG_REMINDER)
+        assertEquals("Reminder", shown?.title)
+        val nextMorning = evening.withZoneSameInstant(ZoneId.of("America/Los_Angeles"))
+        assertEquals(null, cycleReminderDueNow(nextMorning, true, true, true, null, false, CYCLE_LOG_REMINDER))
+        val future = planCycleReminders(nextMorning, true, true, true, null, false).single()
+        assertEquals(CYCLE_LOG_REMINDER, future.workName)
+        assertTrue(future.delayMillis > Duration.ofHours(1).toMillis())
+        assertFalseCycleWords("${future.title} ${future.message}".lowercase())
+    }
+
+    @Test
     fun lockScreenTextDoesNotNameTheCycle() {
         val (title, message) = cycleReminderLockScreenText()
         assertFalseCycleWords("$title $message".lowercase())

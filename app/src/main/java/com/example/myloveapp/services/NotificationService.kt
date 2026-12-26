@@ -191,40 +191,46 @@ class NotificationService(private val context: Context) {
                 return
             }
             ensureCycleReminderChannel()
-            val intent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                putExtra(EXTRA_OPEN_CYCLE, true)
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                CYCLE_REMINDER_CONTENT_REQUEST,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val publicText = cycleReminderLockScreenText()
-            val publicVersion = NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(publicText.first)
-                .setContentText(publicText.second)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .build()
-            val builder = NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(publicVersion)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-            notificationManager.notify(notificationId, builder.build())
+            notificationManager.notify(notificationId, buildCycleCareNotification(title, message))
         } catch (e: SecurityException) {
             Log.w(TAG, "Cycle reminder permission denied: ${e.message}")
         } catch (e: RuntimeException) {
             Log.e(TAG, "Error showing cycle reminder: ${e.message}", e)
             throw e
         }
+    }
+
+    fun buildCycleCareNotification(title: String, message: String): Notification {
+        ensureCycleReminderChannel()
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            putExtra(EXTRA_OPEN_CYCLE, true)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            CYCLE_REMINDER_CONTENT_REQUEST,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val publicText = cycleReminderLockScreenText()
+        val publicVersion = NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setContentTitle(publicText.first)
+            .setContentText(publicText.second)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        return NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
     }
 
     private fun ensureCycleReminderChannel() {

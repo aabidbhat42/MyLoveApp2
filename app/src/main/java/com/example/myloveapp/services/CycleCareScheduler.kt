@@ -64,19 +64,58 @@ class CycleCareScheduler(context: Context) {
         planned.forEach { reminder ->
             enqueue(reminder, elapsedRealtime, ExistingWorkPolicy.REPLACE)
         }
+        listOf(CYCLE_LOG_REMINDER, CYCLE_PERIOD_REMINDER).forEach { workName ->
+            if (cycleReminderDueNow(
+                    now, enabled, discreet, notificationsAllowed, nextPeriod, inPmsWindow, workName
+                ) == null
+            ) {
+                notifications.cancel(cycleReminderNotificationId(workName))
+            }
+        }
     }
 
-    fun refreshFromStoredRecords() {
+    fun refreshFromStoredRecords(now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())) {
+        val profile = CycleProfileRepository(appContext).getProfile()
+        val prediction = storedPrediction(now.toLocalDate())
+        reschedule(
+            profile.remindersEnabled,
+            profile.discreetReminders,
+            prediction.nextPeriod,
+            prediction.inPmsWindow,
+            now
+        )
+    }
+
+    /** Fresh copy for a reminder that is due now, or null when the saved text must not be shown. */
+    fun reminderDueNow(
+        workName: String,
+        now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
+        notificationsAllowed: Boolean = notificationsAllowed()
+    ): PlannedReminder? {
+        val profile = CycleProfileRepository(appContext).getProfile()
+        val prediction = storedPrediction(now.toLocalDate())
+        return cycleReminderDueNow(
+            now = now,
+            enabled = profile.remindersEnabled,
+            discreet = profile.discreetReminders,
+            notificationsAllowed = notificationsAllowed,
+            nextPeriod = prediction.nextPeriod,
+            inPmsWindow = prediction.inPmsWindow,
+            workName = workName
+        )
+    }
+
+    private data class StoredPrediction(val nextPeriod: LocalDate?, val inPmsWindow: Boolean)
+
+    private fun storedPrediction(today: LocalDate): StoredPrediction {
         val profile = CycleProfileRepository(appContext).getProfile()
         val cycles = runBlocking { CycleDatabase.getDatabase(appContext).cycleDao().getAllCyclesList() }
         val service = CycleTrackerService()
         val length = service.estimateCycleLength(cycles, profile.typicalCycleLength)
         val current = cycles.maxByOrNull { it.startDate }
         val next = current?.let { service.predictNextPeriod(it, length) }?.let(service::utcCalendarDate)
-        val inPmsWindow = current?.let {
-            service.isInPmsWindow(it.startDate, length, LocalDate.now(ZoneId.systemDefault()))
-        } == true
-        reschedule(profile.remindersEnabled, profile.discreetReminders, next, inPmsWindow)
+        val inPmsWindow = current?.let { service.isInPmsWindow(it.startDate, length, today) } == true
+        return StoredPrediction(next, inPmsWindow)
     }
 
     /**
