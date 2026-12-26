@@ -3,11 +3,11 @@ package com.example.myloveapp.ui.cycle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -111,9 +111,18 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithText("Happy").performClick()
         compose.onNodeWithTag("log-mood-submit").performClick()
         revealTag("symptom-CRAMPS", "cycle-log-list")
-        compose.onNodeWithTag("symptom-CRAMPS").performClick()
-        revealTag("log-symptom-submit", "cycle-log-list")
-        compose.onNodeWithTag("log-symptom-submit").assertIsEnabled().performClick()
+        compose.onNodeWithTag("symptom-CRAMPS").performScrollTo().performClick()
+        waitUntilOrDump("Cramps chip did not stay selected") {
+            compose.onAllNodes(hasTestTag("symptom-CRAMPS") and isSelected())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        waitUntilOrDump("Symptom save stayed disabled") {
+            seek("cycle-log-list") {
+                compose.onAllNodes(hasTestTag("log-symptom-submit") and isEnabled())
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        compose.onNodeWithTag("log-symptom-submit").performClick()
         val loggingContext = compose.activity
         val logged = runBlocking {
             val dao = CycleDatabase.getDatabase(loggingContext).symptomDao()
@@ -128,7 +137,8 @@ class MenstrualWorkflowInstrumentedTest {
         assertEquals(listOf(SymptomType.CRAMPS), logged.map { it.symptomType })
 
         compose.onNodeWithText("Dashboard").performClick()
-        compose.onNodeWithText("End Period").performScrollTo().performClick()
+        reveal("End Period", "cycle-dashboard-list")
+        compose.onNodeWithText("End Period").performClick()
         compose.onNodeWithTag("period-end-confirm").performClick()
 
         compose.onNodeWithText("History").performClick()
@@ -175,11 +185,11 @@ class MenstrualWorkflowInstrumentedTest {
         waitForText("Happy", "cycle-history-list")
         waitForText("Cramps", "cycle-history-list")
 
-        reveal("Delete", "cycle-history-list")
-        compose.onAllNodes(hasText("Delete"))[0].performClick()
+        revealTag("history-delete-mood", "cycle-history-list")
+        compose.onNodeWithTag("history-delete-mood").performClick()
         waitForText("No moods logged yet.", "cycle-history-list")
-        reveal("Delete", "cycle-history-list")
-        compose.onAllNodes(hasText("Delete"))[0].performClick()
+        revealTag("history-delete-symptom", "cycle-history-list")
+        compose.onNodeWithTag("history-delete-symptom").performClick()
         waitForText("No symptoms logged yet.", "cycle-history-list")
 
         val finalHandle = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")

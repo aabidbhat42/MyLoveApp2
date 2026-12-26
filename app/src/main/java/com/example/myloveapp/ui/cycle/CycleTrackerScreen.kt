@@ -823,22 +823,20 @@ fun LogTab(
         
         item {
             Text("Select Symptom:", fontSize = 14.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            SymptomType.entries.chunked(2).forEach { symptomRow ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    symptomRow.forEach { symptom ->
-                        FilterChip(
-                            selected = selectedSymptom == symptom,
-                            onClick = { selectedSymptom = symptom },
-                            label = { Text(symptom.displayName, fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f).testTag("symptom-${symptom.name}")
-                        )
-                    }
+        }
+        items(SymptomType.entries.chunked(2)) { symptomRow ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                symptomRow.forEach { symptom ->
+                    FilterChip(
+                        selected = selectedSymptom == symptom,
+                        onClick = { selectedSymptom = symptom },
+                        label = { Text(symptom.displayName, fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f).testTag("symptom-${symptom.name}")
+                    )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
             }
         }
         
@@ -965,7 +963,10 @@ fun HistoryTab(
                             color = Color.Gray
                         )
                     }
-                    TextButton(onClick = { onDeleteMood(mood) }) {
+                    TextButton(
+                        onClick = { onDeleteMood(mood) },
+                        modifier = Modifier.testTag("history-delete-mood")
+                    ) {
                         Text("Delete")
                     }
                 }
@@ -1013,7 +1014,10 @@ fun HistoryTab(
                             color = Color.Gray
                         )
                     }
-                    TextButton(onClick = { onDeleteSymptom(symptom) }) {
+                    TextButton(
+                        onClick = { onDeleteSymptom(symptom) },
+                        modifier = Modifier.testTag("history-delete-symptom")
+                    ) {
                         Text("Delete")
                     }
                 }
