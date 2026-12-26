@@ -60,6 +60,26 @@ class MenstrualWorkflowInstrumentedTest {
 
     @Test
     fun setupLogFinishRestartAndDeleteMenstrualRecords() {
+        try {
+            runWorkflow()
+        } catch (error: Throwable) {
+            Log.e(
+                "CycleTest",
+                "workflow failed at step=$lastStep: ${error.javaClass.simpleName}: ${error.message?.lineSequence()?.firstOrNull()?.take(300)}",
+                error
+            )
+            throw error
+        }
+    }
+
+    private var lastStep = "start"
+
+    private fun step(name: String) {
+        lastStep = name
+        Log.i("CycleTest", "step=$name")
+    }
+
+    private fun runWorkflow() {
         compose.waitUntil(20_000) {
             compose.onAllNodes(hasText("Get Started")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -67,7 +87,9 @@ class MenstrualWorkflowInstrumentedTest {
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasText("Mood")).fetchSemanticsNodes().isNotEmpty()
         }
+        step("open mood")
         compose.onNodeWithText("Mood").performClick()
+        step("open setup")
         compose.onNodeWithText("Set up tracking").performScrollTo().performClick()
 
         compose.onNodeWithText("Choose period start date").performClick()
@@ -104,6 +126,7 @@ class MenstrualWorkflowInstrumentedTest {
             compose.onAllNodes(hasTestTag("cycle-setup-save") and isEnabled())
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        step("save setup")
         compose.onNodeWithTag("cycle-setup-save").performClick()
         assertSetupDisplayedCycle()
         waitUntilOrDump("Setup dialog stayed open after the cycle was saved") {
@@ -122,12 +145,14 @@ class MenstrualWorkflowInstrumentedTest {
         assertEquals(28, setupPrefs.getInt("typical_cycle_length", -1))
         assertEquals(5, setupPrefs.getInt("typical_bleeding_days", -1))
 
+        step("log mood")
         compose.onNodeWithText("Log").performClick()
         tapInList("cycle-log-list", hasTestTag("mood-HAPPY"))
         waitUntilOrDump("Happy chip did not stay selected") {
             compose.onAllNodes(hasTestTag("mood-HAPPY") and isSelected()).fetchSemanticsNodes().isNotEmpty()
         }
         tapEnabledInList("cycle-log-list", "log-mood-submit")
+        step("log cramps")
         tapInList("cycle-log-list", hasTestTag("symptom-CRAMPS"))
         waitUntilOrDump("Cramps chip did not stay selected") {
             compose.onAllNodes(hasTestTag("symptom-CRAMPS") and isSelected())
@@ -147,25 +172,47 @@ class MenstrualWorkflowInstrumentedTest {
         }
         assertEquals(listOf(SymptomType.CRAMPS), logged.map { it.symptomType })
 
+        step("end period")
         compose.onNodeWithText("Dashboard").performClick()
         tapInList("cycle-dashboard-list", hasText("End Period"))
         compose.onNodeWithTag("period-end-confirm").performClick()
 
+        step("history before reopen")
         compose.onNodeWithText("History").performClick()
         waitForText("Happy", "cycle-history-list")
         waitForText("Cramps", "cycle-history-list")
         waitForText("Period ended:", "cycle-history-list")
 
         val context = compose.activity
-        // A second RoomDatabase on the live file drops the singleton's invalidation triggers
-        // when it is closed, so later deletes would not show up in History. Read a copy instead.
-        val persisted = readReopenedSnapshot(context)
+        // Closing this second connection drops the live database's invalidation triggers.
+        // Keep it open until History has shown the deleted rows.
+        step("reopen database")
+        val reopened = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
+            .build()
+        try {
+        val persisted = runBlocking {
+            val cycle = reopened.cycleDao().getAllCyclesList().single()
+            val mood = reopened.moodDao().getAllMoodsForTraining().single()
+            val symptom = reopened.symptomDao().getAllSymptomsForBackup().single()
+            val blockedDelete = reopened.cycleDao().deleteCycle(cycle.id)
+            val moodsLeft = reopened.moodDao().getAllMoodsForTraining().size
+            val symptomsLeft = reopened.symptomDao().getAllSymptomsForBackup().size
+            check(moodsLeft == 1 && symptomsLeft == 1) {
+                "Blocked period delete changed history on the reopened database"
+            }
+            ReopenedSnapshot(cycle, mood, symptom, blockedDelete)
+        }
+        Log.i(
+            "CycleTest",
+            "reopened cycle=#${persisted.cycle.id} mood=#${persisted.mood.id} symptom=#${persisted.symptom.id} blocked=${persisted.blockedDelete}"
+        )
         assertEquals(persisted.cycle.id, persisted.mood.cycleId)
         assertEquals(persisted.cycle.id, persisted.symptom.cycleId)
         assertEquals(todayStamp, persisted.mood.date)
         assertEquals(todayStamp, persisted.symptom.date)
         assertEquals(0, persisted.blockedDelete)
 
+        step("recreate")
         compose.activityRule.scenario.recreate()
         compose.waitUntil(20_000) {
             compose.onAllNodes(hasText("Get Started")).fetchSemanticsNodes().isNotEmpty()
@@ -179,16 +226,22 @@ class MenstrualWorkflowInstrumentedTest {
         waitForText("Happy", "cycle-history-list")
         waitForText("Cramps", "cycle-history-list")
 
+        step("delete mood")
         tapInList("cycle-history-list", hasTestTag("history-delete-mood"))
         waitForText("No moods logged yet.", "cycle-history-list")
+        step("delete symptom")
         tapInList("cycle-history-list", hasTestTag("history-delete-symptom"))
         waitForText("No symptoms logged yet.", "cycle-history-list")
 
+        step("delete period")
         val finalDatabase = CycleDatabase.getDatabase(compose.activity)
         runBlocking {
             assertEquals(0, finalDatabase.moodDao().getAllMoodsForTraining().size)
             assertEquals(0, finalDatabase.symptomDao().getAllSymptomsForBackup().size)
             assertEquals(1, finalDatabase.cycleDao().deleteCycle(persisted.cycle.id))
+        }
+        } finally {
+            reopened.close()
         }
     }
 
@@ -229,17 +282,13 @@ class MenstrualWorkflowInstrumentedTest {
         var last = "text was not composed"
         while (System.currentTimeMillis() - start < 12_000) {
             if (compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()) {
-                try {
-                    compose.onNodeWithTag(listTag).performScrollToNode(matcher)
-                } catch (error: AssertionError) {
-                    // The text is already in the tree. Scrolling only brings a list item on screen.
-                }
                 return
             }
             try {
                 compose.onNodeWithTag(listTag).performScrollToNode(matcher)
+                return
             } catch (error: AssertionError) {
-                last = error.message.orEmpty().substringBefore("Semantics of the node")
+                last = error.message.orEmpty().substringBefore("Semantics of the node").take(240)
             }
             compose.waitForIdle()
         }
@@ -252,42 +301,6 @@ class MenstrualWorkflowInstrumentedTest {
         val symptom: Symptom,
         val blockedDelete: Int
     )
-
-    private fun readReopenedSnapshot(context: android.content.Context): ReopenedSnapshot {
-        val live = CycleDatabase.getDatabase(context)
-        runBlocking {
-            live.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val busy = cursor.getInt(0)
-                    check(busy == 0) {
-                        "Could not checkpoint the cycle database before reopening it (busy=$busy)"
-                    }
-                }
-            }
-        }
-        val copyName = "cycle_tracker_reopen_check"
-        context.deleteDatabase(copyName)
-        context.getDatabasePath("cycle_tracker_database")
-            .copyTo(context.getDatabasePath(copyName), overwrite = true)
-        val copy = Room.databaseBuilder(context, CycleDatabase::class.java, copyName).build()
-        try {
-            return runBlocking {
-                val cycle = copy.cycleDao().getAllCyclesList().single()
-                val mood = copy.moodDao().getAllMoodsForTraining().single()
-                val symptom = copy.symptomDao().getAllSymptomsForBackup().single()
-                val blockedDelete = copy.cycleDao().deleteCycle(cycle.id)
-                val moodsLeft = copy.moodDao().getAllMoodsForTraining().size
-                val symptomsLeft = copy.symptomDao().getAllSymptomsForBackup().size
-                check(moodsLeft == 1 && symptomsLeft == 1) {
-                    "Blocked period delete changed history on the reopened copy"
-                }
-                ReopenedSnapshot(cycle, mood, symptom, blockedDelete)
-            }
-        } finally {
-            copy.close()
-            context.deleteDatabase(copyName)
-        }
-    }
 
     private fun hasTodayDate(today: LocalDate): SemanticsMatcher {
         val monthName = today.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))

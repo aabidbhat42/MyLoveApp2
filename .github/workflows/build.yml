@@ -67,7 +67,7 @@ jobs:
             ./gradlew --max-workers=2 connectedDebugAndroidTest
             code=$?
             if [ "$code" -ne 0 ]; then
-              adb logcat -d -t 2000 CycleTest:I CycleSetup:I '*:S'
+              adb logcat -d -s CycleTest:I CycleSetup:I
             fi
             exit "$code"
 
