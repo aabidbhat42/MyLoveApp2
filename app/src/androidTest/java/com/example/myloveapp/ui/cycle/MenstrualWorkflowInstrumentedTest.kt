@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -22,6 +23,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import com.example.myloveapp.MainActivity
 import com.example.myloveapp.data.database.CycleDatabase
+import com.example.myloveapp.data.models.Cycle
+import com.example.myloveapp.data.models.Mood
+import com.example.myloveapp.data.models.Symptom
 import com.example.myloveapp.data.models.SymptomType
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -153,29 +157,14 @@ class MenstrualWorkflowInstrumentedTest {
         waitForText("Period ended:", "cycle-history-list")
 
         val context = compose.activity
-        val firstHandle = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
-            .build()
-        val persisted = runBlocking {
-            val cycles = firstHandle.cycleDao().getAllCyclesList()
-            val moods = firstHandle.moodDao().getAllMoodsForTraining()
-            val symptoms = firstHandle.symptomDao().getAllSymptomsForBackup()
-            Triple(cycles.single(), moods.single(), symptoms.single())
-        }
-        firstHandle.close()
-        assertEquals(persisted.first.id, persisted.second.cycleId)
-        assertEquals(persisted.first.id, persisted.third.cycleId)
-        assertEquals(todayStamp, persisted.second.date)
-        assertEquals(todayStamp, persisted.third.date)
-
-        val reopened = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
-            .build()
-        runBlocking {
-            // A parent period cannot be removed while it still owns history.
-            assertEquals(0, reopened.cycleDao().deleteCycle(persisted.first.id))
-            assertEquals(1, reopened.moodDao().getAllMoodsForTraining().size)
-            assertEquals(1, reopened.symptomDao().getAllSymptomsForBackup().size)
-        }
-        reopened.close()
+        // A second RoomDatabase on the live file drops the singleton's invalidation triggers
+        // when it is closed, so later deletes would not show up in History. Read a copy instead.
+        val persisted = readReopenedSnapshot(context)
+        assertEquals(persisted.cycle.id, persisted.mood.cycleId)
+        assertEquals(persisted.cycle.id, persisted.symptom.cycleId)
+        assertEquals(todayStamp, persisted.mood.date)
+        assertEquals(todayStamp, persisted.symptom.date)
+        assertEquals(0, persisted.blockedDelete)
 
         compose.activityRule.scenario.recreate()
         compose.waitUntil(20_000) {
@@ -195,25 +184,23 @@ class MenstrualWorkflowInstrumentedTest {
         tapInList("cycle-history-list", hasTestTag("history-delete-symptom"))
         waitForText("No symptoms logged yet.", "cycle-history-list")
 
-        val finalHandle = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
-            .build()
+        val finalDatabase = CycleDatabase.getDatabase(compose.activity)
         runBlocking {
-            assertEquals(1, finalHandle.cycleDao().deleteCycle(persisted.first.id))
-            assertEquals(0, finalHandle.moodDao().getAllMoodsForTraining().size)
-            assertEquals(0, finalHandle.symptomDao().getAllSymptomsForBackup().size)
+            assertEquals(0, finalDatabase.moodDao().getAllMoodsForTraining().size)
+            assertEquals(0, finalDatabase.symptomDao().getAllSymptomsForBackup().size)
+            assertEquals(1, finalDatabase.cycleDao().deleteCycle(persisted.cycle.id))
         }
-        finalHandle.close()
     }
 
     private fun tapInList(listTag: String, matcher: SemanticsMatcher) {
         scrollListUntil(listTag, matcher, "Could not bring ${matcher.description} on screen")
-        compose.onNode(matcher).performScrollTo().performClick()
+        compose.onNode(matcher).performScrollTo().assertIsDisplayed().performClick()
     }
 
     private fun tapEnabledInList(listTag: String, tag: String) {
         val matcher = hasTestTag(tag) and isEnabled()
         scrollListUntil(listTag, matcher, "$tag stayed disabled")
-        compose.onNode(matcher).performScrollTo().performClick()
+        compose.onNode(matcher).performScrollTo().assertIsDisplayed().performClick()
     }
 
     private fun scrollListUntil(
@@ -229,7 +216,7 @@ class MenstrualWorkflowInstrumentedTest {
                 compose.onNodeWithTag(listTag).performScrollToNode(matcher)
                 return
             } catch (error: AssertionError) {
-                last = error.message.orEmpty()
+                last = error.message.orEmpty().substringBefore("Semantics of the node").take(240)
                 compose.waitForIdle()
             }
         }
@@ -237,12 +224,69 @@ class MenstrualWorkflowInstrumentedTest {
     }
 
     private fun waitForText(text: String, listTag: String) {
-        scrollListUntil(
-            listTag,
-            hasText(text, substring = true),
-            "Timed out waiting for \"$text\"",
-            timeoutMs = 12_000
-        )
+        val matcher = hasText(text, substring = true)
+        val start = System.currentTimeMillis()
+        var last = "text was not composed"
+        while (System.currentTimeMillis() - start < 12_000) {
+            if (compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()) {
+                try {
+                    compose.onNodeWithTag(listTag).performScrollToNode(matcher)
+                } catch (error: AssertionError) {
+                    // The text is already in the tree. Scrolling only brings a list item on screen.
+                }
+                return
+            }
+            try {
+                compose.onNodeWithTag(listTag).performScrollToNode(matcher)
+            } catch (error: AssertionError) {
+                last = error.message.orEmpty().substringBefore("Semantics of the node")
+            }
+            compose.waitForIdle()
+        }
+        fail("Timed out waiting for \"$text\". $last")
+    }
+
+    private data class ReopenedSnapshot(
+        val cycle: Cycle,
+        val mood: Mood,
+        val symptom: Symptom,
+        val blockedDelete: Int
+    )
+
+    private fun readReopenedSnapshot(context: android.content.Context): ReopenedSnapshot {
+        val live = CycleDatabase.getDatabase(context)
+        runBlocking {
+            live.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val busy = cursor.getInt(0)
+                    check(busy == 0) {
+                        "Could not checkpoint the cycle database before reopening it (busy=$busy)"
+                    }
+                }
+            }
+        }
+        val copyName = "cycle_tracker_reopen_check"
+        context.deleteDatabase(copyName)
+        context.getDatabasePath("cycle_tracker_database")
+            .copyTo(context.getDatabasePath(copyName), overwrite = true)
+        val copy = Room.databaseBuilder(context, CycleDatabase::class.java, copyName).build()
+        try {
+            return runBlocking {
+                val cycle = copy.cycleDao().getAllCyclesList().single()
+                val mood = copy.moodDao().getAllMoodsForTraining().single()
+                val symptom = copy.symptomDao().getAllSymptomsForBackup().single()
+                val blockedDelete = copy.cycleDao().deleteCycle(cycle.id)
+                val moodsLeft = copy.moodDao().getAllMoodsForTraining().size
+                val symptomsLeft = copy.symptomDao().getAllSymptomsForBackup().size
+                check(moodsLeft == 1 && symptomsLeft == 1) {
+                    "Blocked period delete changed history on the reopened copy"
+                }
+                ReopenedSnapshot(cycle, mood, symptom, blockedDelete)
+            }
+        } finally {
+            copy.close()
+            context.deleteDatabase(copyName)
+        }
     }
 
     private fun hasTodayDate(today: LocalDate): SemanticsMatcher {
@@ -296,7 +340,8 @@ class MenstrualWorkflowInstrumentedTest {
     private fun fail(message: String): Nothing {
         val dump = diagnosticDump()
         Log.e("CycleTest", "$message\n$dump")
-        error("$message. ${oneLine(dump)}")
+        val brief = dump.lineSequence().take(12).joinToString(" | ")
+        error("$message. $brief")
     }
 
     private fun nodeText(node: androidx.compose.ui.semantics.SemanticsNode): String {
@@ -305,21 +350,26 @@ class MenstrualWorkflowInstrumentedTest {
             .joinToString(" ") { it.text }
     }
 
-    private fun oneLine(value: String): String = value.replace("\n", " | ")
-
     private fun diagnosticDump(): String {
         val context = compose.activity
+        val database = CycleDatabase.getDatabase(context)
         val cycles = runBlocking {
-            CycleDatabase.getDatabase(context).cycleDao().getAllCyclesList().joinToString { cycle ->
+            database.cycleDao().getAllCyclesList().joinToString { cycle ->
                 "#${cycle.id} start=${cycle.startDate} end=${cycle.endDate}"
             }
+        }
+        val moods = runBlocking {
+            database.moodDao().getAllMoodsForTraining().joinToString { "#${it.id}:${it.moodType}" }
+        }
+        val symptoms = runBlocking {
+            database.symptomDao().getAllSymptomsForBackup().joinToString { "#${it.id}:${it.symptomType}" }
         }
         val profile = context.getSharedPreferences("cycle_tracking_profile", 0).all
         val tree = compose.onRoot().printToString()
         val interesting = tree.lineSequence().filter { line ->
-            listOf("Day ", "Period", "overlap", "future", "Set up", "Save", "Could not", "Choose", "Text =")
+            listOf("Day ", "Period", "overlap", "future", "Set up", "Save", "Could not", "Choose", "Delete", "No moods", "No symptoms")
                 .any { token -> line.contains(token, ignoreCase = true) }
-        }.take(80).joinToString("\n")
-        return "cycles=[$cycles]\nprofile=$profile\n$interesting"
+        }.take(40).joinToString("\n")
+        return "cycles=[$cycles]\nmoods=[$moods]\nsymptoms=[$symptoms]\nprofile=$profile\n$interesting"
     }
 }

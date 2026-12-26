@@ -139,7 +139,7 @@ fun CycleTrackerScreen(
                 return@Column
             }
 
-            // Content based on selected tab
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab) {
                 0 -> DashboardTab(
                     cycleDisplay = cycleDisplay,
@@ -191,6 +191,7 @@ fun CycleTrackerScreen(
                         cycleViewModel.updatePeriod(cycle, start, end)
                     }
                 )
+            }
             }
         }
     }
@@ -950,10 +951,17 @@ fun HistoryTab(
             Text("Recent Moods", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
         if (recentMoods.isEmpty()) {
-            item { Text("No moods logged yet.", fontSize = 14.sp, color = Color.Gray) }
+            item {
+                Text(
+                    "No moods logged yet.",
+                    fontSize = 14.sp,
+                    color = Color.Gray,
+                    modifier = Modifier.testTag("history-no-moods")
+                )
+            }
         }
 
-        items(recentMoods) { mood ->
+        items(recentMoods, key = { it.id }) { mood ->
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1002,10 +1010,17 @@ fun HistoryTab(
         }
         
         if (recentSymptoms.isEmpty()) {
-            item { Text("No symptoms logged yet.", fontSize = 14.sp, color = Color.Gray) }
+            item {
+                Text(
+                    "No symptoms logged yet.",
+                    fontSize = 14.sp,
+                    color = Color.Gray,
+                    modifier = Modifier.testTag("history-no-symptoms")
+                )
+            }
         }
 
-        items(recentSymptoms) { symptom ->
+        items(recentSymptoms, key = { it.id }) { symptom ->
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {

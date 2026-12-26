@@ -62,11 +62,12 @@ jobs:
           emulator-boot-timeout: 900
           script: |
             adb shell cmd alarm set-timezone UTC
+            adb logcat -c
             set +e
             ./gradlew --max-workers=2 connectedDebugAndroidTest
             code=$?
             if [ "$code" -ne 0 ]; then
-              adb logcat -d -t 400 CycleSetup:I CycleTest:I '*:E'
+              adb logcat -d -t 2000 CycleTest:I CycleSetup:I '*:S'
             fi
             exit "$code"
 

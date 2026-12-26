@@ -61,7 +61,7 @@ interface SymptomDao {
      * Delete a symptom
      */
     @Delete
-    suspend fun deleteSymptom(symptom: Symptom)
+    suspend fun deleteSymptom(symptom: Symptom): Int
     
     /**
      * Delete all symptoms (for privacy)

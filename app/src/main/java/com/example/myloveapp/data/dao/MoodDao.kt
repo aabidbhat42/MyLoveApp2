@@ -70,7 +70,7 @@ interface MoodDao {
      * Delete a mood
      */
     @Delete
-    suspend fun deleteMood(mood: Mood)
+    suspend fun deleteMood(mood: Mood): Int
     
     /**
      * Delete all moods (for privacy)

@@ -133,9 +133,15 @@ class MoodMonitorViewModel(
     fun deleteMood(mood: Mood) {
         viewModelScope.launch {
             try {
-                repository.deleteMood(mood)
-                _uiState.value = _uiState.value.copy(successMessage = "Mood entry deleted", error = null)
+                val removed = repository.deleteMood(mood)
+                android.util.Log.i("CycleTest", "deleteMood id=${mood.id} removed=$removed")
+                if (removed == 0) {
+                    _uiState.value = _uiState.value.copy(error = "That mood record was not removed.")
+                } else {
+                    _uiState.value = _uiState.value.copy(successMessage = "Mood entry deleted", error = null)
+                }
             } catch (e: Exception) {
+                android.util.Log.e("CycleTest", "deleteMood id=${mood.id} failed", e)
                 _uiState.value = _uiState.value.copy(error = "Error deleting mood: ${e.message}")
             }
         }
@@ -144,9 +150,15 @@ class MoodMonitorViewModel(
     fun deleteSymptom(symptom: Symptom) {
         viewModelScope.launch {
             try {
-                repository.deleteSymptom(symptom)
-                _uiState.value = _uiState.value.copy(successMessage = "Symptom entry deleted", error = null)
+                val removed = repository.deleteSymptom(symptom)
+                android.util.Log.i("CycleTest", "deleteSymptom id=${symptom.id} removed=$removed")
+                if (removed == 0) {
+                    _uiState.value = _uiState.value.copy(error = "That symptom record was not removed.")
+                } else {
+                    _uiState.value = _uiState.value.copy(successMessage = "Symptom entry deleted", error = null)
+                }
             } catch (e: Exception) {
+                android.util.Log.e("CycleTest", "deleteSymptom id=${symptom.id} failed", e)
                 _uiState.value = _uiState.value.copy(error = "Error deleting symptom: ${e.message}")
             }
         }
