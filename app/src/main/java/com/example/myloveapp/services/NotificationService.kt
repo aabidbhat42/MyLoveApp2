@@ -221,8 +221,9 @@ class NotificationService(private val context: Context) {
             notificationManager.notify(notificationId, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "Cycle reminder permission denied: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) {
             Log.e(TAG, "Error showing cycle reminder: ${e.message}", e)
+            throw e
         }
     }
 
