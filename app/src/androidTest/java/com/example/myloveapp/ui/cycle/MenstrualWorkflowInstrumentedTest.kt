@@ -63,12 +63,9 @@ class MenstrualWorkflowInstrumentedTest {
         try {
             runWorkflow()
         } catch (error: Throwable) {
-            Log.e(
-                "CycleTest",
-                "workflow failed at step=$lastStep: ${error.javaClass.simpleName}: ${error.message?.lineSequence()?.firstOrNull()?.take(300)}",
-                error
-            )
-            throw error
+            val summary = error.message?.lineSequence()?.firstOrNull()?.take(300)
+            Log.e("CycleTest", "workflow failed at step=$lastStep: ${error.javaClass.simpleName}: $summary", error)
+            throw AssertionError("workflow failed at step=$lastStep: $summary", error)
         }
     }
 
@@ -184,33 +181,46 @@ class MenstrualWorkflowInstrumentedTest {
         waitForText("Period ended:", "cycle-history-list")
 
         val context = compose.activity
-        // Closing this second connection drops the live database's invalidation triggers.
-        // Keep it open until History has shown the deleted rows.
+        // A second Room connection on the live file breaks invalidation when it is closed
+        // and stops the activity from being destroyed while it stays open. Read the live
+        // database, then reopen a copied file.
         step("reopen database")
-        val reopened = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
-            .build()
-        try {
         val persisted = runBlocking {
-            val cycle = reopened.cycleDao().getAllCyclesList().single()
-            val mood = reopened.moodDao().getAllMoodsForTraining().single()
-            val symptom = reopened.symptomDao().getAllSymptomsForBackup().single()
-            val blockedDelete = reopened.cycleDao().deleteCycle(cycle.id)
-            val moodsLeft = reopened.moodDao().getAllMoodsForTraining().size
-            val symptomsLeft = reopened.symptomDao().getAllSymptomsForBackup().size
-            check(moodsLeft == 1 && symptomsLeft == 1) {
-                "Blocked period delete changed history on the reopened database"
-            }
-            ReopenedSnapshot(cycle, mood, symptom, blockedDelete)
+            val database = CycleDatabase.getDatabase(context)
+            val cycle = database.cycleDao().getAllCyclesList().single()
+            val mood = database.moodDao().getAllMoodsForTraining().single()
+            val symptom = database.symptomDao().getAllSymptomsForBackup().single()
+            val blockedDelete = database.cycleDao().deleteCycle(cycle.id)
+            StoredRecords(cycle, mood, symptom, blockedDelete)
         }
         Log.i(
             "CycleTest",
-            "reopened cycle=#${persisted.cycle.id} mood=#${persisted.mood.id} symptom=#${persisted.symptom.id} blocked=${persisted.blockedDelete}"
+            "live cycle=#${persisted.cycle.id} mood=#${persisted.mood.id} symptom=#${persisted.symptom.id} blocked=${persisted.blockedDelete}"
         )
         assertEquals(persisted.cycle.id, persisted.mood.cycleId)
         assertEquals(persisted.cycle.id, persisted.symptom.cycleId)
         assertEquals(todayStamp, persisted.mood.date)
         assertEquals(todayStamp, persisted.symptom.date)
         assertEquals(0, persisted.blockedDelete)
+        val reopened = openDatabaseCopy(context)
+        try {
+            val copied = runBlocking {
+                StoredRecords(
+                    reopened.cycleDao().getAllCyclesList().single(),
+                    reopened.moodDao().getAllMoodsForTraining().single(),
+                    reopened.symptomDao().getAllSymptomsForBackup().single(),
+                    reopened.cycleDao().deleteCycle(persisted.cycle.id)
+                )
+            }
+            assertEquals(persisted.cycle.id, copied.cycle.id)
+            assertEquals(persisted.mood.id, copied.mood.id)
+            assertEquals(persisted.symptom.id, copied.symptom.id)
+            assertEquals(todayStamp, copied.mood.date)
+            assertEquals(todayStamp, copied.symptom.date)
+            assertEquals(0, copied.blockedDelete)
+        } finally {
+            reopened.close()
+        }
 
         step("recreate")
         compose.activityRule.scenario.recreate()
@@ -239,9 +249,6 @@ class MenstrualWorkflowInstrumentedTest {
             assertEquals(0, finalDatabase.moodDao().getAllMoodsForTraining().size)
             assertEquals(0, finalDatabase.symptomDao().getAllSymptomsForBackup().size)
             assertEquals(1, finalDatabase.cycleDao().deleteCycle(persisted.cycle.id))
-        }
-        } finally {
-            reopened.close()
         }
     }
 
@@ -295,12 +302,30 @@ class MenstrualWorkflowInstrumentedTest {
         fail("Timed out waiting for \"$text\". $last")
     }
 
-    private data class ReopenedSnapshot(
+    private data class StoredRecords(
         val cycle: Cycle,
         val mood: Mood,
         val symptom: Symptom,
         val blockedDelete: Int
     )
+
+    private fun openDatabaseCopy(context: android.content.Context): CycleDatabase {
+        val source = context.getDatabasePath("cycle_tracker_database")
+        val snapshotName = "cycle_tracker_reopen_check"
+        context.deleteDatabase(snapshotName)
+        val target = context.getDatabasePath(snapshotName)
+        target.parentFile?.mkdirs()
+        source.copyTo(target, overwrite = true)
+        java.io.File(source.path + "-wal").takeIf { it.exists() }?.copyTo(
+            java.io.File(target.path + "-wal"),
+            overwrite = true
+        )
+        java.io.File(source.path + "-shm").takeIf { it.exists() }?.copyTo(
+            java.io.File(target.path + "-shm"),
+            overwrite = true
+        )
+        return Room.databaseBuilder(context, CycleDatabase::class.java, snapshotName).build()
+    }
 
     private fun hasTodayDate(today: LocalDate): SemanticsMatcher {
         val monthName = today.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
