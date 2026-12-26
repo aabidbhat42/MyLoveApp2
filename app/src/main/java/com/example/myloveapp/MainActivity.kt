@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
 import com.example.myloveapp.repository.CycleRepository
 import com.example.myloveapp.repository.CycleProfileRepository
 import com.example.myloveapp.services.CycleTrackerService
+import com.example.myloveapp.services.EXTRA_OPEN_CYCLE
 import com.example.myloveapp.services.MoodPredictionService
 import com.example.myloveapp.services.MessageGeneratorService
 import com.example.myloveapp.ui.cycle.CycleTrackerViewModel
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent() {
     val context = LocalContext.current
+    val openCycle = (context as? android.app.Activity)?.intent?.getBooleanExtra(EXTRA_OPEN_CYCLE, false) == true
     val viewModel = remember { DeepSeekChatViewModel(context) }
     
     // Notification services
@@ -100,11 +102,11 @@ fun AppContent() {
         )
     }
     
-    var showWelcome by remember { mutableStateOf(true) }
+    var showWelcome by remember { mutableStateOf(!openCycle) }
     var startupReady by remember { mutableStateOf(false) }
     var startupError by remember { mutableStateOf<String?>(null) }
     var startupRetryKey by remember { mutableStateOf(0) }
-    var currentScreen by remember { mutableStateOf("home") } // "home", "islam", "mood", "photos", "settings"
+    var currentScreen by remember { mutableStateOf(if (openCycle) "mood" else "home") } // "home", "islam", "mood", "photos", "settings"
     var selectedSurah by remember { mutableStateOf<com.example.myloveapp.models.QuranSurah?>(null) }
     // Sub-navigation states (screens that don't show bottom nav)
     var subScreen by remember { mutableStateOf<String?>(null) } // "chat", "quran_list", "quran_reader", "cycle", "sleep", "notifications"
@@ -287,7 +289,7 @@ fun AppContent() {
                     .fillMaxSize(),
                 onGetStarted = { 
                     showWelcome = false
-                    currentScreen = "home"
+                    currentScreen = if (openCycle) "mood" else "home"
                 }
             )
             return@Scaffold

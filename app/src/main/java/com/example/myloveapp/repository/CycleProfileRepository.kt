@@ -53,7 +53,7 @@ class CycleProfileRepository(
         preferences.edit()
             .putBoolean(KEY_REMINDERS, enabled)
             .putBoolean(KEY_DISCREET, discreet)
-            .apply()
+            .commit()
     }
 
     fun setPin(pin: String) {

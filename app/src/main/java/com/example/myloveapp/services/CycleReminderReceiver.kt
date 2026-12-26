@@ -11,6 +11,8 @@ class CycleReminderReceiver : BroadcastReceiver() {
         Thread {
             try {
                 CycleCareScheduler(context.applicationContext).refreshFromStoredRecords()
+            } catch (_: Exception) {
+                // A failed recompute must not crash the process. Opening the app schedules again.
             } finally {
                 pending.finish()
             }

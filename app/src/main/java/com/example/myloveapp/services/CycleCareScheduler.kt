@@ -1,9 +1,13 @@
-package com.example.myloveapp.services
-
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.myloveapp.data.database.CycleDatabase
@@ -19,39 +23,44 @@ import java.util.concurrent.TimeUnit
 class CycleCareScheduler(context: Context) {
     private val appContext = context.applicationContext
     private val workManager = WorkManager.getInstance(appContext)
+    private val notifications = NotificationManagerCompat.from(appContext)
 
-    fun notificationsAllowed(): Boolean =
-        NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+    fun notificationsAllowed(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        return notifications.areNotificationsEnabled()
+    }
 
     fun reschedule(
         enabled: Boolean,
         discreet: Boolean,
         nextPeriod: LocalDate?,
         inPmsWindow: Boolean,
-        now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())
+        now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
+        notificationsAllowed: Boolean = notificationsAllowed(),
+        elapsedRealtime: Long = SystemClock.elapsedRealtime()
     ) {
-        workManager.cancelUniqueWork(CYCLE_PERIOD_REMINDER)
-        workManager.cancelUniqueWork(CYCLE_LOG_REMINDER)
-        planCycleReminders(
+        val planned = planCycleReminders(
             now = now,
             enabled = enabled,
             discreet = discreet,
-            notificationsAllowed = notificationsAllowed(),
+            notificationsAllowed = notificationsAllowed,
             nextPeriod = nextPeriod,
             inPmsWindow = inPmsWindow
-        ).forEach { reminder ->
-            val request = OneTimeWorkRequestBuilder<NotificationWorker>()
-                .setInitialDelay(reminder.delayMillis, TimeUnit.MILLISECONDS)
-                .setInputData(
-                    workDataOf(
-                        "title" to reminder.title,
-                        "message" to reminder.message,
-                        "preference_id" to reminder.workName
-                    )
-                )
-                .addTag(reminder.workName)
-                .build()
-            workManager.enqueueUniqueWork(reminder.workName, ExistingWorkPolicy.REPLACE, request)
+        )
+        listOf(CYCLE_LOG_REMINDER, CYCLE_PERIOD_REMINDER).forEach { workName ->
+            if (planned.none { it.workName == workName }) {
+                workManager.cancelUniqueWork(workName)
+                notifications.cancel(cycleReminderNotificationId(workName))
+            }
+        }
+        planned.forEach { reminder ->
+            enqueue(reminder, elapsedRealtime, ExistingWorkPolicy.REPLACE)
         }
     }
 
@@ -68,28 +77,54 @@ class CycleCareScheduler(context: Context) {
         reschedule(profile.remindersEnabled, profile.discreetReminders, next, inPmsWindow)
     }
 
-    /** Queues the next evening log without replacing the reminder that is currently running. */
-    fun scheduleFollowingLogReminder() {
+    /**
+     * Queues the next evening log after the current one finishes.
+     * Keeps an already queued future run instead of chaining a second one.
+     */
+    fun scheduleFollowingLogReminder(
+        elapsedRealtime: Long = SystemClock.elapsedRealtime(),
+        notificationsAllowed: Boolean = notificationsAllowed()
+    ) {
         val profile = CycleProfileRepository(appContext).getProfile()
+        val now = ZonedDateTime.now(ZoneId.systemDefault())
         val next = planCycleReminders(
-            now = ZonedDateTime.now(ZoneId.systemDefault()),
+            now = now,
             enabled = profile.remindersEnabled,
             discreet = profile.discreetReminders,
-            notificationsAllowed = notificationsAllowed(),
+            notificationsAllowed = notificationsAllowed,
             nextPeriod = null,
             inPmsWindow = false
-        ).singleOrNull() ?: return
+        ).firstOrNull { it.workName == CYCLE_LOG_REMINDER }
+        if (next == null || next.delayMillis <= 0L) {
+            workManager.cancelUniqueWork(CYCLE_LOG_REMINDER)
+            notifications.cancel(CYCLE_LOG_NOTIFICATION_ID)
+            return
+        }
+        val existing = workManager.getWorkInfosForUniqueWork(CYCLE_LOG_REMINDER).get()
+        val alreadyQueued = existing.any {
+            it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+        }
+        if (alreadyQueued) return
+        enqueue(next, elapsedRealtime, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
+    private fun enqueue(
+        reminder: PlannedReminder,
+        elapsedRealtime: Long,
+        policy: ExistingWorkPolicy
+    ) {
         val request = OneTimeWorkRequestBuilder<NotificationWorker>()
-            .setInitialDelay(next.delayMillis, TimeUnit.MILLISECONDS)
+            .setInitialDelay(reminder.delayMillis, TimeUnit.MILLISECONDS)
             .setInputData(
                 workDataOf(
-                    "title" to next.title,
-                    "message" to next.message,
-                    "preference_id" to next.workName
+                    "title" to reminder.title,
+                    "message" to reminder.message,
+                    "preference_id" to reminder.workName,
+                    CYCLE_REMINDER_ELAPSED_KEY to elapsedRealtime + reminder.delayMillis
                 )
             )
-            .addTag(next.workName)
+            .addTag(reminder.workName)
             .build()
-        workManager.enqueueUniqueWork(next.workName, ExistingWorkPolicy.APPEND, request)
+        workManager.enqueueUniqueWork(reminder.workName, policy, request)
     }
 }

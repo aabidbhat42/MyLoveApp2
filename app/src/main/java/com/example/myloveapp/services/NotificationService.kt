@@ -1,5 +1,6 @@
 package com.example.myloveapp.services
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -177,6 +178,66 @@ class NotificationService(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Error showing notification: ${e.message}", e)
         }
+    }
+
+    /**
+     * Cycle reminders use their own channel and a generic lock-screen version.
+     * Prayer and other reminders keep [showNotification].
+     */
+    fun showCycleCareNotification(title: String, message: String, notificationId: Int) {
+        try {
+            if (!notificationManager.areNotificationsEnabled()) {
+                Log.w(TAG, "Cycle reminder skipped because notifications are disabled")
+                return
+            }
+            ensureCycleReminderChannel()
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                putExtra(EXTRA_OPEN_CYCLE, true)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                CYCLE_REMINDER_CONTENT_REQUEST,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val publicText = cycleReminderLockScreenText()
+            val publicVersion = NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(publicText.first)
+                .setContentText(publicText.second)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .build()
+            val builder = NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion)
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+            notificationManager.notify(notificationId, builder.build())
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Cycle reminder permission denied: ${e.message}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing cycle reminder: ${e.message}", e)
+        }
+    }
+
+    private fun ensureCycleReminderChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel(
+            CYCLE_REMINDER_CHANNEL_ID,
+            "Cycle reminders",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Private cycle log and estimate reminders"
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(channel)
     }
     
     /**

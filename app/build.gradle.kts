@@ -97,6 +97,7 @@ dependencies {
 
     // WorkManager for background tasks and notifications
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+    androidTestImplementation("androidx.work:work-testing:2.9.0")
 
     // Room database for local data storage
     implementation(libs.androidx.room.runtime)

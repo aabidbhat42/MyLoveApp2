@@ -172,6 +172,11 @@ class CycleTrackerViewModel(
         profileRepository.setReminders(enabled, discreet)
         lastScheduleKey = null
         updateFromCycles(_uiState.value.cycles)
+        if (enabled && !careScheduler.notificationsAllowed()) {
+            _uiState.value = _uiState.value.copy(
+                error = "Notifications are off, so reminders were not scheduled."
+            )
+        }
     }
 
     fun setCyclePin(pin: String) {

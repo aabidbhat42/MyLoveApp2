@@ -43,7 +43,7 @@ fun planCycleReminders(
         if (!now.toLocalDate().isAfter(remindOn)) {
             val at = remindOn.atTime(9, 0).atZone(now.zone)
             val delay = Duration.between(now, at).toMillis()
-            if (delay > 60_000) {
+            if (delay > 0) {
                 planned += PlannedReminder(
                     workName = CYCLE_PERIOD_REMINDER,
                     delayMillis = delay,
@@ -61,3 +61,34 @@ fun planCycleReminders(
     }
     return planned
 }
+
+const val EXTRA_OPEN_CYCLE = "com.example.myloveapp.OPEN_CYCLE"
+const val CYCLE_REMINDER_CHANNEL_ID = "cycle_care_reminders"
+const val CYCLE_REMINDER_ELAPSED_KEY = "cycle_reminder_elapsed"
+const val CYCLE_LOG_NOTIFICATION_ID = 7101
+const val CYCLE_PERIOD_NOTIFICATION_ID = 7102
+const val CYCLE_REMINDER_CONTENT_REQUEST = 41021
+
+/**
+ * A clock change can make WorkManager run a job whose real-time delay has not elapsed.
+ * Notification permission and the reminder switch are checked again at delivery.
+ * A missing elapsed stamp (older queued work) is still delivered when reminders are allowed.
+ */
+fun shouldDeliverScheduledReminder(
+    nowElapsedRealtime: Long,
+    scheduledElapsedRealtime: Long,
+    remindersEnabled: Boolean,
+    notificationsAllowed: Boolean
+): Boolean {
+    if (!remindersEnabled || !notificationsAllowed) return false
+    if (scheduledElapsedRealtime > 0 && nowElapsedRealtime + 60_000 < scheduledElapsedRealtime) return false
+    return true
+}
+
+fun cycleReminderNotificationId(workName: String): Int = when (workName) {
+    CYCLE_LOG_REMINDER -> CYCLE_LOG_NOTIFICATION_ID
+    else -> CYCLE_PERIOD_NOTIFICATION_ID
+}
+
+fun cycleReminderLockScreenText(): Pair<String, String> =
+    "Reminder" to "Open the app when you have a private moment."
