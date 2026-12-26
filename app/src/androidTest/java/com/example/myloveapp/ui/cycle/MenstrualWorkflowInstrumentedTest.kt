@@ -1,5 +1,6 @@
 package com.example.myloveapp.ui.cycle
 
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -18,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import com.example.myloveapp.MainActivity
 import com.example.myloveapp.data.database.CycleDatabase
+import com.example.myloveapp.data.models.SymptomType
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -80,9 +82,21 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithText("Happy").performClick()
         compose.onNodeWithTag("log-mood-submit").performClick()
         reveal("Cramps", "cycle-log-list")
-        compose.onNodeWithText("Cramps").performClick()
+        compose.onNode(hasText("Cramps") and hasClickAction()).performClick()
         revealTag("log-symptom-submit", "cycle-log-list")
-        compose.onNodeWithTag("log-symptom-submit").performClick()
+        compose.onNodeWithTag("log-symptom-submit").assertIsEnabled().performClick()
+        val loggingContext = compose.activity
+        val logged = runBlocking {
+            val dao = CycleDatabase.getDatabase(loggingContext).symptomDao()
+            var rows = dao.getAllSymptomsForBackup()
+            val start = System.currentTimeMillis()
+            while (rows.none { it.symptomType == SymptomType.CRAMPS } && System.currentTimeMillis() - start < 8_000) {
+                Thread.sleep(200)
+                rows = dao.getAllSymptomsForBackup()
+            }
+            rows
+        }
+        assertEquals(listOf(SymptomType.CRAMPS), logged.map { it.symptomType })
 
         compose.onNodeWithText("Dashboard").performClick()
         compose.onNodeWithText("End Period").performScrollTo().performClick()
