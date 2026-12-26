@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import com.example.myloveapp.MainActivity
@@ -102,6 +103,7 @@ class MenstrualWorkflowInstrumentedTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("cycle-setup-save").performClick()
+        Espresso.closeSoftKeyboard()
         assertSetupDisplayedCycle()
 
         compose.onNodeWithText("Log").performClick()
@@ -250,12 +252,12 @@ class MenstrualWorkflowInstrumentedTest {
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < 12_000) {
             if (compose.onAllNodes(hasTestTag("cycle-setup-error")).fetchSemanticsNodes().isNotEmpty()) {
-                error("Setup save was rejected.\n${diagnosticDump()}")
+                error("Setup save was rejected. ${diagnosticDump().replace('\n', ' | ')}")
             }
             if (compose.onAllNodes(hasText("Day 1 of cycle")).fetchSemanticsNodes().isNotEmpty()) return
             compose.waitForIdle()
         }
-        error("Day 1 of cycle was not shown after setup.\n${diagnosticDump()}")
+        error("Day 1 of cycle was not shown after setup. ${diagnosticDump().replace('\n', ' | ')}")
     }
 
     private fun waitUntilOrDump(reason: String, condition: () -> Boolean) {
@@ -264,7 +266,7 @@ class MenstrualWorkflowInstrumentedTest {
             if (condition()) return
             compose.waitForIdle()
         }
-        error("$reason\n${diagnosticDump()}")
+        error("$reason. ${diagnosticDump().replace('\n', ' | ')}")
     }
 
     private fun diagnosticDump(): String {

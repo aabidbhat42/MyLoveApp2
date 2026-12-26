@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,6 +291,16 @@ fun DashboardTab(
         modifier = Modifier.fillMaxSize().testTag("cycle-dashboard-list"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (cycleDisplay != null) {
+            item {
+                Text(
+                    "Day ${cycleDisplay.currentDay} of cycle",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("cycle-day-label")
+                )
+            }
+        }
         if (requiresInitialSetup) {
             item {
                 Card(
@@ -343,13 +354,6 @@ fun DashboardTab(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (cycleDisplay != null) {
-                        Text(
-                            "Day ${cycleDisplay.currentDay} of cycle",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.testTag("cycle-day-label")
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
                         cycleDisplay.phase?.let { phase ->
                             Text("Estimated phase: ${phase.getDisplayName()}", fontSize = 14.sp)
                             Text(phase.getDescription(), fontSize = 12.sp, color = Color.Gray)
@@ -548,6 +552,7 @@ private fun CycleSetupDialog(
     var cycleLengthText by remember { mutableStateOf("") }
     var bleedingDaysText by remember { mutableStateOf("") }
     var periodHasEnded by remember { mutableStateOf<Boolean?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     val cycleLength = cycleLengthText.toIntOrNull()
     val bleedingDays = bleedingDaysText.toIntOrNull()
@@ -628,6 +633,7 @@ private fun CycleSetupDialog(
                 modifier = Modifier.testTag("cycle-setup-save"),
                 enabled = canSave,
                 onClick = {
+                    keyboard?.hide()
                     val start = startPickerState.selectedDateMillis ?: return@TextButton
                     val length = cycleLength ?: return@TextButton
                     val bleeding = bleedingDays ?: return@TextButton
