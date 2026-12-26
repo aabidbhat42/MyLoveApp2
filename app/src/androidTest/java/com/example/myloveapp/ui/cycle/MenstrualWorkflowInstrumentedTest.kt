@@ -1,8 +1,6 @@
 package com.example.myloveapp.ui.cycle
 
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,6 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
@@ -80,9 +79,9 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithText("Log").performClick()
         compose.onNodeWithText("Happy").performClick()
         compose.onNodeWithTag("log-mood-submit").performClick()
-        reveal("Cramps", "Log Mood")
+        reveal("Cramps", "cycle-log-list")
         compose.onNodeWithText("Cramps").performClick()
-        revealTag("log-symptom-submit", "Log Mood")
+        revealTag("log-symptom-submit", "cycle-log-list")
         compose.onNodeWithTag("log-symptom-submit").performClick()
 
         compose.onNodeWithText("Dashboard").performClick()
@@ -90,9 +89,9 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithTag("period-end-confirm").performClick()
 
         compose.onNodeWithText("History").performClick()
-        waitForText("Happy", "Recent Moods")
-        waitForText("Cramps", "Recent Moods")
-        waitForText("Period ended:", "Recent Moods")
+        waitForText("Happy", "cycle-history-list")
+        waitForText("Cramps", "cycle-history-list")
+        waitForText("Period ended:", "cycle-history-list")
 
         val context = compose.activity
         val todayStamp = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -130,15 +129,15 @@ class MenstrualWorkflowInstrumentedTest {
         }
         compose.onNodeWithText("Mood").performClick()
         compose.onNodeWithText("History").performClick()
-        waitForText("Happy", "Recent Moods")
-        waitForText("Cramps", "Recent Moods")
+        waitForText("Happy", "cycle-history-list")
+        waitForText("Cramps", "cycle-history-list")
 
-        reveal("Delete", "Recent Moods")
+        reveal("Delete", "cycle-history-list")
         compose.onAllNodes(hasText("Delete"))[0].performClick()
-        waitForText("No moods logged yet.", "Recent Symptoms")
-        reveal("Delete", "Recent Symptoms")
+        waitForText("No moods logged yet.", "cycle-history-list")
+        reveal("Delete", "cycle-history-list")
         compose.onAllNodes(hasText("Delete"))[0].performClick()
-        waitForText("No symptoms logged yet.", "Recent Symptoms")
+        waitForText("No symptoms logged yet.", "cycle-history-list")
 
         val finalHandle = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
             .build()
@@ -150,45 +149,46 @@ class MenstrualWorkflowInstrumentedTest {
         finalHandle.close()
     }
 
-    private fun reveal(text: String, anchor: String) {
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < 8_000) {
-            if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()) {
-                return
-            }
-            swipeList(anchor)
+    private fun reveal(text: String, listTag: String) {
+        if (seek(listTag) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }) {
+            return
         }
         println(compose.onRoot().printToString())
         error("Could not bring \"$text\" into view")
     }
 
-    private fun revealTag(tag: String, anchor: String) {
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < 8_000) {
-            if (compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()) return
-            swipeList(anchor)
-        }
+    private fun revealTag(tag: String, listTag: String) {
+        if (seek(listTag) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }) return
         println(compose.onRoot().printToString())
         error("Could not bring $tag into view")
     }
 
-    private fun swipeList(anchor: String) {
-        val scrollers = compose.onAllNodes(hasScrollAction() and hasAnyDescendant(hasText(anchor)))
-        if (scrollers.fetchSemanticsNodes().isNotEmpty()) {
-            scrollers[0].performTouchInput { swipeUp() }
-        }
-        compose.waitForIdle()
-    }
-
-    private fun waitForText(text: String, anchor: String) {
+    private fun waitForText(text: String, listTag: String) {
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < 12_000) {
-            if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()) {
+            if (seek(listTag) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }) {
                 return
             }
-            swipeList(anchor)
+            compose.waitForIdle()
         }
         println(compose.onRoot().printToString())
         error("Timed out waiting for \"$text\"")
+    }
+
+    private fun seek(listTag: String, found: () -> Boolean): Boolean {
+        if (found()) return true
+        val list = compose.onAllNodes(hasTestTag(listTag))
+        if (list.fetchSemanticsNodes().isEmpty()) return false
+        repeat(6) {
+            list[0].performTouchInput { swipeUp(startY = bottom * 0.62f, endY = bottom * 0.42f) }
+            compose.waitForIdle()
+            if (found()) return true
+        }
+        repeat(12) {
+            list[0].performTouchInput { swipeDown(startY = bottom * 0.42f, endY = bottom * 0.62f) }
+            compose.waitForIdle()
+            if (found()) return true
+        }
+        return found()
     }
 }

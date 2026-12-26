@@ -646,7 +646,7 @@ fun LogTab(
         (parsedStressLevel == null || parsedStressLevel !in 1..5)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("cycle-log-list"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (!hasCycle) {
@@ -870,7 +870,7 @@ fun HistoryTab(
         )
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("cycle-history-list"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
