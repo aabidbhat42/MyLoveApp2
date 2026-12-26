@@ -961,7 +961,7 @@ fun HistoryTab(
             }
         }
 
-        items(recentMoods, key = { it.id }) { mood ->
+        items(recentMoods, key = { "mood-${it.id}" }) { mood ->
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1020,7 +1020,7 @@ fun HistoryTab(
             }
         }
 
-        items(recentSymptoms, key = { it.id }) { symptom ->
+        items(recentSymptoms, key = { "symptom-${it.id}" }) { symptom ->
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {
