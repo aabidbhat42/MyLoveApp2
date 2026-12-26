@@ -1,5 +1,6 @@
 package com.example.myloveapp.ui.cycle
 
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,11 +15,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import com.example.myloveapp.MainActivity
@@ -106,23 +105,31 @@ class MenstrualWorkflowInstrumentedTest {
         waitUntilOrDump("Setup dialog stayed open after the cycle was saved") {
             compose.onAllNodes(hasTestTag("cycle-setup-dialog")).fetchSemanticsNodes().isEmpty()
         }
+        val todayStamp = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val storedSetup = runBlocking {
+            CycleDatabase.getDatabase(compose.activity).cycleDao().getAllCyclesList()
+        }
+        Log.i("CycleTest", "setup rows=${storedSetup.joinToString { "#${it.id} ${it.startDate}->${it.endDate}" }}")
+        assertEquals("Setup did not store exactly one period", 1, storedSetup.size)
+        assertEquals("Setup did not store today's period start", todayStamp, storedSetup.single().startDate)
+        assertEquals("An ongoing period must not have an end date yet", null, storedSetup.single().endDate)
+        val setupPrefs = compose.activity.getSharedPreferences("cycle_tracking_profile", 0)
+        assertEquals(true, setupPrefs.getBoolean("setup_complete", false))
+        assertEquals(28, setupPrefs.getInt("typical_cycle_length", -1))
+        assertEquals(5, setupPrefs.getInt("typical_bleeding_days", -1))
 
         compose.onNodeWithText("Log").performClick()
-        compose.onNodeWithText("Happy").performClick()
-        compose.onNodeWithTag("log-mood-submit").performClick()
-        revealTag("symptom-CRAMPS", "cycle-log-list")
-        compose.onNodeWithTag("symptom-CRAMPS").performScrollTo().performClick()
+        tapInList("cycle-log-list", hasTestTag("mood-HAPPY"))
+        waitUntilOrDump("Happy chip did not stay selected") {
+            compose.onAllNodes(hasTestTag("mood-HAPPY") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        tapEnabledInList("cycle-log-list", "log-mood-submit")
+        tapInList("cycle-log-list", hasTestTag("symptom-CRAMPS"))
         waitUntilOrDump("Cramps chip did not stay selected") {
             compose.onAllNodes(hasTestTag("symptom-CRAMPS") and isSelected())
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        waitUntilOrDump("Symptom save stayed disabled") {
-            seek("cycle-log-list") {
-                compose.onAllNodes(hasTestTag("log-symptom-submit") and isEnabled())
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-        }
-        compose.onNodeWithTag("log-symptom-submit").performClick()
+        tapEnabledInList("cycle-log-list", "log-symptom-submit")
         val loggingContext = compose.activity
         val logged = runBlocking {
             val dao = CycleDatabase.getDatabase(loggingContext).symptomDao()
@@ -137,8 +144,7 @@ class MenstrualWorkflowInstrumentedTest {
         assertEquals(listOf(SymptomType.CRAMPS), logged.map { it.symptomType })
 
         compose.onNodeWithText("Dashboard").performClick()
-        reveal("End Period", "cycle-dashboard-list")
-        compose.onNodeWithText("End Period").performClick()
+        tapInList("cycle-dashboard-list", hasText("End Period"))
         compose.onNodeWithTag("period-end-confirm").performClick()
 
         compose.onNodeWithText("History").performClick()
@@ -147,7 +153,6 @@ class MenstrualWorkflowInstrumentedTest {
         waitForText("Period ended:", "cycle-history-list")
 
         val context = compose.activity
-        val todayStamp = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val firstHandle = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
             .build()
         val persisted = runBlocking {
@@ -185,11 +190,9 @@ class MenstrualWorkflowInstrumentedTest {
         waitForText("Happy", "cycle-history-list")
         waitForText("Cramps", "cycle-history-list")
 
-        revealTag("history-delete-mood", "cycle-history-list")
-        compose.onNodeWithTag("history-delete-mood").performClick()
+        tapInList("cycle-history-list", hasTestTag("history-delete-mood"))
         waitForText("No moods logged yet.", "cycle-history-list")
-        revealTag("history-delete-symptom", "cycle-history-list")
-        compose.onNodeWithTag("history-delete-symptom").performClick()
+        tapInList("cycle-history-list", hasTestTag("history-delete-symptom"))
         waitForText("No symptoms logged yet.", "cycle-history-list")
 
         val finalHandle = Room.databaseBuilder(context, CycleDatabase::class.java, "cycle_tracker_database")
@@ -202,47 +205,44 @@ class MenstrualWorkflowInstrumentedTest {
         finalHandle.close()
     }
 
-    private fun reveal(text: String, listTag: String) {
-        if (seek(listTag) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }) {
-            return
-        }
-        println(compose.onRoot().printToString())
-        error("Could not bring \"$text\" into view")
+    private fun tapInList(listTag: String, matcher: SemanticsMatcher) {
+        scrollListUntil(listTag, matcher, "Could not bring ${matcher.description} on screen")
+        compose.onNode(matcher).performScrollTo().performClick()
     }
 
-    private fun revealTag(tag: String, listTag: String) {
-        if (seek(listTag) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }) return
-        println(compose.onRoot().printToString())
-        error("Could not bring $tag into view")
+    private fun tapEnabledInList(listTag: String, tag: String) {
+        val matcher = hasTestTag(tag) and isEnabled()
+        scrollListUntil(listTag, matcher, "$tag stayed disabled")
+        compose.onNode(matcher).performScrollTo().performClick()
+    }
+
+    private fun scrollListUntil(
+        listTag: String,
+        matcher: SemanticsMatcher,
+        reason: String,
+        timeoutMs: Long = 8_000
+    ) {
+        val start = System.currentTimeMillis()
+        var last = "list was not ready"
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                compose.onNodeWithTag(listTag).performScrollToNode(matcher)
+                return
+            } catch (error: AssertionError) {
+                last = error.message.orEmpty()
+                compose.waitForIdle()
+            }
+        }
+        fail("$reason. $last")
     }
 
     private fun waitForText(text: String, listTag: String) {
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < 12_000) {
-            if (seek(listTag) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }) {
-                return
-            }
-            compose.waitForIdle()
-        }
-        println(compose.onRoot().printToString())
-        error("Timed out waiting for \"$text\"")
-    }
-
-    private fun seek(listTag: String, found: () -> Boolean): Boolean {
-        if (found()) return true
-        val list = compose.onAllNodes(hasTestTag(listTag))
-        if (list.fetchSemanticsNodes().isEmpty()) return false
-        repeat(16) {
-            list[0].performTouchInput { swipeUp(startY = bottom * 0.62f, endY = bottom * 0.42f) }
-            compose.waitForIdle()
-            if (found()) return true
-        }
-        repeat(12) {
-            list[0].performTouchInput { swipeDown(startY = bottom * 0.42f, endY = bottom * 0.62f) }
-            compose.waitForIdle()
-            if (found()) return true
-        }
-        return found()
+        scrollListUntil(
+            listTag,
+            hasText(text, substring = true),
+            "Timed out waiting for \"$text\"",
+            timeoutMs = 12_000
+        )
     }
 
     private fun hasTodayDate(today: LocalDate): SemanticsMatcher {
@@ -267,7 +267,7 @@ class MenstrualWorkflowInstrumentedTest {
                 .fetchSemanticsNodes()
             if (errorNodes.isNotEmpty()) {
                 val message = errorNodes.joinToString(" ") { nodeText(it) }
-                error("Setup save was rejected: $message. ${oneLine(diagnosticDump())}")
+                fail("Setup save was rejected: $message")
             }
             val labels = compose.onAllNodes(hasTestTag("cycle-day-label"), useUnmergedTree = true)
                 .fetchSemanticsNodes()
@@ -275,12 +275,13 @@ class MenstrualWorkflowInstrumentedTest {
             val dayShown = labelText.contains("Day 1 of cycle") ||
                 compose.onAllNodes(hasText("Day 1 of cycle"), useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
-            if (dayShown) return
+            if (dayShown) {
+                Log.i("CycleTest", "setup displayed day label=[$labelText]")
+                return
+            }
             compose.waitForIdle()
         }
-        error(
-            "Day 1 of cycle was not shown after setup. label=[$labelText]. ${oneLine(diagnosticDump())}"
-        )
+        fail("Day 1 of cycle was not shown after setup. label=[$labelText]")
     }
 
     private fun waitUntilOrDump(reason: String, condition: () -> Boolean) {
@@ -289,7 +290,13 @@ class MenstrualWorkflowInstrumentedTest {
             if (condition()) return
             compose.waitForIdle()
         }
-        error("$reason. ${oneLine(diagnosticDump())}")
+        fail(reason)
+    }
+
+    private fun fail(message: String): Nothing {
+        val dump = diagnosticDump()
+        Log.e("CycleTest", "$message\n$dump")
+        error("$message. ${oneLine(dump)}")
     }
 
     private fun nodeText(node: androidx.compose.ui.semantics.SemanticsNode): String {

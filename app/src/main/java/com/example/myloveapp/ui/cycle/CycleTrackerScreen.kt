@@ -15,7 +15,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import java.time.LocalDate
@@ -590,7 +592,11 @@ private fun CycleSetupDialog(
                     value = cycleLengthText,
                     onValueChange = { cycleLengthText = it.filter(Char::isDigit).take(2) },
                     label = { Text("Usual cycle length (10–90 days)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("setup-cycle-length")
                 )
@@ -598,7 +604,11 @@ private fun CycleSetupDialog(
                     value = bleedingDaysText,
                     onValueChange = { bleedingDaysText = it.filter(Char::isDigit).take(2) },
                     label = { Text("Usual period length (1–15 days)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("setup-period-length")
                 )
@@ -606,12 +616,18 @@ private fun CycleSetupDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = periodHasEnded == true,
-                        onClick = { periodHasEnded = true },
+                        onClick = {
+                            periodHasEnded = true
+                            keyboard?.hide()
+                        },
                         label = { Text("Yes, it ended") }
                     )
                     FilterChip(
                         selected = periodHasEnded == false,
-                        onClick = { periodHasEnded = false },
+                        onClick = {
+                            periodHasEnded = false
+                            keyboard?.hide()
+                        },
                         label = { Text("Still ongoing") }
                     )
                 }
@@ -742,7 +758,7 @@ fun LogTab(
                             selected = selectedMood == mood,
                             onClick = { selectedMood = mood },
                             label = { Text(mood.displayName, fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).testTag("mood-${mood.name}")
                         )
                     }
                 }
@@ -824,7 +840,10 @@ fun LogTab(
         item {
             Text("Select Symptom:", fontSize = 14.sp)
         }
-        items(SymptomType.entries.chunked(2)) { symptomRow ->
+        items(
+            items = SymptomType.entries.chunked(2),
+            key = { row -> row.joinToString("-") { it.name } }
+        ) { symptomRow ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
