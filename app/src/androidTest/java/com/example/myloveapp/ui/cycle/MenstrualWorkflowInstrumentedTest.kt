@@ -11,9 +11,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import com.example.myloveapp.MainActivity
@@ -79,9 +80,9 @@ class MenstrualWorkflowInstrumentedTest {
         compose.onNodeWithText("Log").performClick()
         compose.onNodeWithText("Happy").performClick()
         compose.onNodeWithTag("log-mood-submit").performClick()
-        scrollTo("Cramps", "Log Mood")
+        reveal("Cramps", "Log Mood")
         compose.onNodeWithText("Cramps").performClick()
-        scrollToTag("log-symptom-submit", "Log Mood")
+        revealTag("log-symptom-submit", "Log Mood")
         compose.onNodeWithTag("log-symptom-submit").performClick()
 
         compose.onNodeWithText("Dashboard").performClick()
@@ -132,10 +133,10 @@ class MenstrualWorkflowInstrumentedTest {
         waitForText("Happy", "Recent Moods")
         waitForText("Cramps", "Recent Moods")
 
-        scrollTo("Delete", "Recent Moods")
+        reveal("Delete", "Recent Moods")
         compose.onAllNodes(hasText("Delete"))[0].performClick()
         waitForText("No moods logged yet.", "Recent Symptoms")
-        scrollTo("Delete", "Recent Symptoms")
+        reveal("Delete", "Recent Symptoms")
         compose.onAllNodes(hasText("Delete"))[0].performClick()
         waitForText("No symptoms logged yet.", "Recent Symptoms")
 
@@ -149,31 +150,45 @@ class MenstrualWorkflowInstrumentedTest {
         finalHandle.close()
     }
 
-    private fun scrollTo(text: String, anchor: String) {
-        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(anchor)))
-            .performScrollToNode(hasText(text, substring = true))
+    private fun reveal(text: String, anchor: String) {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 8_000) {
+            if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()) {
+                return
+            }
+            swipeList(anchor)
+        }
+        println(compose.onRoot().printToString())
+        error("Could not bring \"$text\" into view")
     }
 
-    private fun scrollToTag(tag: String, anchor: String) {
-        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(anchor)))
-            .performScrollToNode(hasTestTag(tag))
+    private fun revealTag(tag: String, anchor: String) {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 8_000) {
+            if (compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()) return
+            swipeList(anchor)
+        }
+        println(compose.onRoot().printToString())
+        error("Could not bring $tag into view")
+    }
+
+    private fun swipeList(anchor: String) {
+        val scrollers = compose.onAllNodes(hasScrollAction() and hasAnyDescendant(hasText(anchor)))
+        if (scrollers.fetchSemanticsNodes().isNotEmpty()) {
+            scrollers[0].performTouchInput { swipeUp() }
+        }
+        compose.waitForIdle()
     }
 
     private fun waitForText(text: String, anchor: String) {
-        try {
-            compose.waitUntil(10_000) {
-                if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()) {
-                    try {
-                        scrollTo(text, anchor)
-                    } catch (_: Throwable) {
-                        // The row may not be composed until the database write reaches the screen.
-                    }
-                }
-                compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 12_000) {
+            if (compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()) {
+                return
             }
-        } catch (error: Throwable) {
-            println(compose.onRoot().printToString())
-            throw error
+            swipeList(anchor)
         }
+        println(compose.onRoot().printToString())
+        error("Timed out waiting for \"$text\"")
     }
 }
