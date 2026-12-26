@@ -1,66 +1,49 @@
 package com.example.myloveapp.services
 
 import android.content.Intent
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.test.core.app.ActivityScenario
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.example.myloveapp.MainActivity
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Launches the real cycle screen from the reminder intent.
- * This is not a tapped shade notification and not a device reboot.
+ * Checks the cycle screen opened by the reminder extra.
+ * The headless emulator does not deliver a real notification tap or reboot.
  */
 @RunWith(AndroidJUnit4::class)
 class CycleReminderIntentTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
     @Test
-    fun reminderIntentOpensTheCycleScreen() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val launch = Intent(context, MainActivity::class.java).apply {
-            putExtra(EXTRA_OPEN_CYCLE, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun openCycleExtraShowsTheCycleScreen() {
+        val activity = compose.activity
+        activity.getSharedPreferences("legacy_migration_state", 0)
+            .edit()
+            .putBoolean("menstrual_db_import_v1_completed", true)
+            .commit()
+        val updated = Intent(activity.intent).putExtra(EXTRA_OPEN_CYCLE, true)
+        compose.runOnUiThread {
+            activity.setIntent(updated)
+            activity.recreate()
         }
-        val scenario = ActivityScenario.launch<MainActivity>(launch)
         try {
-            scenario.onActivity { activity ->
-                assertTrue(activity.intent.getBooleanExtra(EXTRA_OPEN_CYCLE, false))
+            compose.waitUntil(timeoutMillis = 20_000) {
+                compose.onAllNodesWithText("Cycle & Mood Tracker").fetchSemanticsNodes().isNotEmpty()
             }
-            val deadline = System.currentTimeMillis() + 30_000
-            var found = false
-            while (System.currentTimeMillis() < deadline && !found) {
-                found = accessibilityHasText("Cycle & Mood Tracker")
-                if (!found) Thread.sleep(250)
-            }
-            assertTrue("cycle screen was not shown", found)
-        } finally {
-            scenario.close()
+        } catch (error: Throwable) {
+            val tree = compose.onRoot().printToString().lineSequence().take(40).joinToString("\n")
+            throw AssertionError("cycle screen was not shown\n$tree", error)
         }
-    }
-
-    private fun accessibilityHasText(text: String): Boolean {
-        val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
-            ?: return false
-        return try {
-            nodeHasText(root, text)
-        } finally {
-            root.recycle()
-        }
-    }
-
-    private fun nodeHasText(node: AccessibilityNodeInfo, text: String): Boolean {
-        if (node.text?.contains(text) == true) return true
-        for (index in 0 until node.childCount) {
-            val child = node.getChild(index) ?: continue
-            val found = try {
-                nodeHasText(child, text)
-            } finally {
-                child.recycle()
-            }
-            if (found) return true
-        }
-        return false
+        compose.onNodeWithText("Cycle & Mood Tracker").assertIsDisplayed()
+        assertTrue(compose.activity.intent.getBooleanExtra(EXTRA_OPEN_CYCLE, false))
     }
 }

@@ -58,22 +58,13 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          disable-animations: true
+          disable-animations: false
           emulator-boot-timeout: 900
           script: |
-            set +e
             adb shell cmd alarm set-timezone UTC
             adb logcat -G 16M
             adb logcat -c
-            ./gradlew --max-workers=2 connectedDebugAndroidTest
-            status=$?
-            if [ "$status" -ne 0 ]; then
-              echo '--- crash buffer ---'
-              adb logcat -d -b crash
-              echo '--- reminder and runtime ---'
-              adb logcat -d -b main -b system -t 4000 | grep -E 'CycleReminderStep|AndroidRuntime|FATAL EXCEPTION|Bad notification|RemoteService|StatusBarIcon|CycleTest' || true
-            fi
-            exit "$status"
+            ./gradlew --max-workers=2 connectedDebugAndroidTest || (echo '--- crash buffer ---'; adb logcat -d -b crash; echo '--- reminder and runtime ---'; adb logcat -d -b main -b system -d | grep -E 'CycleReminderStep|AndroidRuntime|FATAL EXCEPTION|Bad notification|RemoteService|StatusBarIcon|CycleTest' | tail -n 200; exit 1)
 
       - name: Build debug and release APKs
         if: ${{ always() && !cancelled() }}
