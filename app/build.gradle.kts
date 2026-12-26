@@ -51,9 +51,21 @@ android {
         compose = true
         buildConfig = true
     }
-    // Enable kapt for Room
+    // Enable kapt for Room. The exported schema is what MigrationTestHelper loads.
     kapt {
         correctErrorTypes = true
+        arguments {
+            arg("room.schemaLocation", project.layout.projectDirectory.dir("schemas").asFile.absolutePath)
+        }
+    }
+    sourceSets {
+        getByName("androidTest").assets.srcDir(project.layout.projectDirectory.dir("schemas"))
+    }
+}
+
+tasks.configureEach {
+    if (name == "mergeDebugAndroidTestAssets" || name == "processDebugAndroidTestAssets") {
+        dependsOn("kaptDebugKotlin")
     }
 }
 
@@ -90,6 +102,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     kapt(libs.androidx.room.compiler)
+    androidTestImplementation(libs.androidx.room.testing)
 
     // Lottie for animated icons
     implementation(libs.lottie.compose)

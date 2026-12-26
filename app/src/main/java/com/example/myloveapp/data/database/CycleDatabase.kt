@@ -31,7 +31,7 @@ internal fun canonicalUtcDayForLegacyTimestamp(timestamp: Long, sourceZone: Zone
 @Database(
     entities = [Cycle::class, Mood::class, Symptom::class, SleepEntry::class, PhotoMemory::class, SpecialDate::class],
     version = 7,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class CycleDatabase : RoomDatabase() {
     abstract fun cycleDao(): CycleDao
@@ -45,7 +45,7 @@ abstract class CycleDatabase : RoomDatabase() {
         @Volatile private var INSTANCE: CycleDatabase? = null
         private const val DATABASE_NAME = "cycle_tracker_database"
 
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE cycles ADD COLUMN flowLevel INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE cycles ADD COLUMN legacySymptomsJson TEXT")
@@ -57,7 +57,7 @@ abstract class CycleDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_5_6 = object : Migration(5, 6) {
+        val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 val sourceZone = ZoneId.systemDefault()
 
@@ -84,7 +84,7 @@ abstract class CycleDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_6_7 = object : Migration(6, 7) {
+        val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(SYMPTOM_CUSTOM_LABEL_MIGRATION_SQL)
             }
