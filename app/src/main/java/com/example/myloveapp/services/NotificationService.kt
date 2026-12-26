@@ -213,14 +213,17 @@ class NotificationService(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val publicText = cycleReminderLockScreenText()
+        // Plain status-bar asset. The adaptive launcher icon makes the system
+        // kill the process with "Couldn't create icon".
+        val icon = R.drawable.ic_stat_reminder
         val publicVersion = NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setSmallIcon(icon)
             .setContentTitle(publicText.first)
             .setContentText(publicText.second)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
         return NotificationCompat.Builder(context, CYCLE_REMINDER_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))

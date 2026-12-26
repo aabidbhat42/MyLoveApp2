@@ -158,6 +158,27 @@ class CycleReminderPlannerTest {
     }
 
     @Test
+    fun duePeriodReminderIsKeptOutOfTheFuturePlanUntilTheLocalDayMoves() {
+        val now = ZonedDateTime.of(2026, 4, 9, 10, 0, 0, 0, zone)
+        val nextPeriod = LocalDate.parse("2026-04-10")
+        val planned = planCycleReminders(now, true, false, true, nextPeriod, false)
+        assertTrue(planned.none { it.workName == CYCLE_PERIOD_REMINDER })
+        assertEquals(listOf(CYCLE_LOG_REMINDER), planned.map { it.workName })
+        val due = cycleReminderDueNow(now, true, false, true, nextPeriod, false, CYCLE_PERIOD_REMINDER)
+        assertEquals("Cycle estimate", due?.title)
+        assertEquals("Your estimated period is tomorrow. Timing can vary.", due?.message)
+        val afterZoneChange = now.withZoneSameInstant(ZoneId.of("America/Los_Angeles"))
+        assertEquals(
+            null,
+            cycleReminderDueNow(afterZoneChange, true, false, true, nextPeriod, false, CYCLE_PERIOD_REMINDER)
+        )
+        val future = planCycleReminders(afterZoneChange, true, false, true, nextPeriod, false)
+        assertEquals(listOf(CYCLE_LOG_REMINDER, CYCLE_PERIOD_REMINDER), future.map { it.workName })
+        assertTrue(future.all { it.delayMillis > 0L })
+        assertTrue(future.none { it.message == due?.message && it.workName == CYCLE_PERIOD_REMINDER && it.delayMillis == 0L })
+    }
+
+    @Test
     fun lockScreenTextDoesNotNameTheCycle() {
         val (title, message) = cycleReminderLockScreenText()
         assertFalseCycleWords("$title $message".lowercase())

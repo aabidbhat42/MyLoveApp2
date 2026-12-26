@@ -57,19 +57,32 @@ class CycleCareScheduler(context: Context) {
         )
         listOf(CYCLE_LOG_REMINDER, CYCLE_PERIOD_REMINDER).forEach { workName ->
             if (planned.none { it.workName == workName }) {
+                // A reminder that is already due has no future delay. Cancelling its
+                // one-shot must not also remove the notification that is still valid.
                 workManager.cancelUniqueWork(workName)
-                notifications.cancel(cycleReminderNotificationId(workName))
             }
         }
         planned.forEach { reminder ->
             enqueue(reminder, elapsedRealtime, ExistingWorkPolicy.REPLACE)
         }
+        val activeIds = try {
+            notifications.activeNotifications.map { it.id }.toSet()
+        } catch (_: SecurityException) {
+            emptySet()
+        }
         listOf(CYCLE_LOG_REMINDER, CYCLE_PERIOD_REMINDER).forEach { workName ->
-            if (cycleReminderDueNow(
-                    now, enabled, discreet, notificationsAllowed, nextPeriod, inPmsWindow, workName
-                ) == null
-            ) {
-                notifications.cancel(cycleReminderNotificationId(workName))
+            val due = cycleReminderDueNow(
+                now, enabled, discreet, notificationsAllowed, nextPeriod, inPmsWindow, workName
+            )
+            val notificationId = cycleReminderNotificationId(workName)
+            if (due == null) {
+                notifications.cancel(notificationId)
+            } else if (notificationId in activeIds) {
+                NotificationService(appContext).showCycleCareNotification(
+                    due.title,
+                    due.message,
+                    notificationId
+                )
             }
         }
     }

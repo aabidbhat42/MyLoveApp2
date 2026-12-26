@@ -61,10 +61,19 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           script: |
+            set +e
             adb shell cmd alarm set-timezone UTC
-            adb logcat -G 8M
+            adb logcat -G 16M
             adb logcat -c
-            ./gradlew --max-workers=2 connectedDebugAndroidTest || (adb logcat -d -t 400 AndroidRuntime:E DEBUG:E ActivityManager:E NotificationService:E TestRunner:E *:S; exit 1)
+            ./gradlew --max-workers=2 connectedDebugAndroidTest
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              echo '--- crash buffer ---'
+              adb logcat -d -b crash
+              echo '--- reminder and runtime ---'
+              adb logcat -d -b main -b system -t 4000 | grep -E 'CycleReminderStep|AndroidRuntime|FATAL EXCEPTION|Bad notification|RemoteService|StatusBarIcon|CycleTest' || true
+            fi
+            exit "$status"
 
       - name: Build debug and release APKs
         if: ${{ always() && !cancelled() }}
