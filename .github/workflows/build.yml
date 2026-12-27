@@ -61,9 +61,9 @@ jobs:
           disable-animations: false
           emulator-boot-timeout: 900
           script: |
-            adb shell cmd alarm set-timezone UTC
-            adb logcat -G 16M
-            adb logcat -c
+            adb shell cmd alarm set-timezone UTC || true
+            adb logcat -G 16M || true
+            adb logcat -c || true
             ./gradlew --max-workers=2 connectedDebugAndroidTest || (adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- app log ---'; grep -E 'com\.example\.myloveapp|CycleReminder|NotificationService|FATAL EXCEPTION|has died|Force finishing|Bad notification|StatusBarIcon|create icon' /tmp/reminder-logcat.txt | tail -n 400; exit 1)
 
       - name: Build debug and release APKs

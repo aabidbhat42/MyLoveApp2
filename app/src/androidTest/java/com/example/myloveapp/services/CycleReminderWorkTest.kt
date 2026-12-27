@@ -453,9 +453,9 @@ class CycleReminderWorkTest {
     }
 
     private fun deliverBroadcast(receiver: CycleReminderReceiver, action: String) {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            receiver.onReceive(context, Intent(action))
-        }
+        // Not runOnMainSync: onReceive waits for its worker, and blocking the main looper
+        // deadlocks anything that posts back to it.
+        receiver.onReceive(context, Intent(action))
     }
 
     private fun awaitCount(name: String, expected: Int): Int {
