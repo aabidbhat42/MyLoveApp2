@@ -4,6 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -210,7 +211,7 @@ fun CycleTrackerScreen(
 /**
  * Dashboard overview. Setup stays compact so logging stays reachable.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardTab(
     cycleDisplay: com.example.myloveapp.data.models.CycleDisplay?,
@@ -482,20 +483,34 @@ fun DashboardTab(
                     }
                     if (cycleDisplay != null && cycleDisplay.cycle.endDate == null) {
                         Text("Flow on this period", fontSize = 12.sp, color = trackerMuted())
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(1 to "Light", 2 to "Medium", 3 to "Heavy").forEach { (level, label) ->
-                                FilterChip(
-                                    selected = cycleDisplay.cycle.flowLevel == level,
-                                    onClick = { onSetFlow(level) },
-                                    label = { Text(label) }
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             FilterChip(
-                                selected = false,
-                                onClick = { onLogSymptom(SymptomType.SPOTTING, 1, null) },
-                                label = { Text("Spotting") }
+                                selected = cycleDisplay.cycle.flowLevel == 1,
+                                onClick = { onSetFlow(1) },
+                                label = { Text("Light") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = cycleDisplay.cycle.flowLevel == 2,
+                                onClick = { onSetFlow(2) },
+                                label = { Text("Medium") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = cycleDisplay.cycle.flowLevel == 3,
+                                onClick = { onSetFlow(3) },
+                                label = { Text("Heavy") },
+                                modifier = Modifier.weight(1f)
                             )
                         }
+                        FilterChip(
+                            selected = false,
+                            onClick = { onLogSymptom(SymptomType.SPOTTING, 1, null) },
+                            label = { Text("Spotting") }
+                        )
                     }
                 }
             }
@@ -690,6 +705,20 @@ private fun CycleSetupDialog(
                             ?: "Choose period start date"
                     )
                 }
+                if (showStartPicker) {
+                    DatePicker(
+                        state = startPickerState,
+                        showModeToggle = false,
+                        title = null,
+                        headline = null,
+                        modifier = Modifier.height(360.dp)
+                    )
+                    TextButton(
+                        enabled = startPickerState.selectedDateMillis != null,
+                        onClick = { showStartPicker = false },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Choose date") }
+                }
                 OutlinedTextField(
                     value = cycleLengthText,
                     onValueChange = { cycleLengthText = it.filter(Char::isDigit).take(2) },
@@ -743,6 +772,20 @@ private fun CycleSetupDialog(
                                 ?: "Choose period end date"
                         )
                     }
+                    if (showEndPicker) {
+                        DatePicker(
+                            state = endPickerState,
+                            showModeToggle = false,
+                            title = null,
+                            headline = null,
+                            modifier = Modifier.height(360.dp)
+                        )
+                        TextButton(
+                            enabled = endPickerState.selectedDateMillis != null,
+                            onClick = { showEndPicker = false },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Choose date") }
+                    }
                 }
             }
         },
@@ -765,37 +808,11 @@ private fun CycleSetupDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
-
-    if (showStartPicker) {
-        DatePickerDialog(
-            onDismissRequest = { showStartPicker = false },
-            confirmButton = {
-                TextButton(
-                    enabled = startPickerState.selectedDateMillis != null,
-                    onClick = { showStartPicker = false }
-                ) { Text("Choose date") }
-            },
-            dismissButton = { TextButton(onClick = { showStartPicker = false }) { Text("Cancel") } }
-        ) { DatePicker(state = startPickerState) }
-    }
-    if (showEndPicker) {
-        DatePickerDialog(
-            onDismissRequest = { showEndPicker = false },
-            confirmButton = {
-                TextButton(
-                    enabled = endPickerState.selectedDateMillis != null,
-                    onClick = { showEndPicker = false }
-                ) { Text("Choose date") }
-            },
-            dismissButton = { TextButton(onClick = { showEndPicker = false }) { Text("Cancel") } }
-        ) { DatePicker(state = endPickerState) }
-    }
 }
 
 /**
  * Log tab for entering moods and symptoms
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LogTab(
     hasCycle: Boolean,
@@ -909,7 +926,10 @@ fun LogTab(
 
         item {
             Text("Sleep quality", fontSize = 14.sp)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 (1..5).forEach { level ->
                     FilterChip(
                         selected = sleepQuality == level,
@@ -1072,6 +1092,21 @@ fun HistoryTab(
 ) {
     var editingPeriod by remember { mutableStateOf<Cycle?>(null) }
     var periodPendingRemoval by remember { mutableStateOf<Cycle?>(null) }
+    var selectedDate by remember { mutableStateOf<Long?>(null) }
+    val recordedDates = (recentMoods.map { it.date } + recentSymptoms.map { it.date } + cycleHistory.map { it.startDate })
+        .distinct()
+        .sortedDescending()
+    val selectedDay = selectedDate
+    val visibleMoods = if (selectedDay == null) recentMoods else recentMoods.filter { it.date == selectedDay }
+    val visibleSymptoms = if (selectedDay == null) recentSymptoms else recentSymptoms.filter { it.date == selectedDay }
+    val visibleCycles = if (selectedDay == null) {
+        cycleHistory
+    } else {
+        cycleHistory.filter { cycle ->
+            val end = cycle.endDate ?: cycle.startDate
+            selectedDay in cycle.startDate..end
+        }
+    }
     editingPeriod?.let { cycle ->
         PeriodEditDialog(
             cycle = cycle,
@@ -1105,10 +1140,36 @@ fun HistoryTab(
         item {
             insight?.let { CycleInsightCard(it) }
         }
+        if (recordedDates.isNotEmpty()) {
+            item {
+                Text("Look up a day", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(
+                    "Estimates stay on the dashboard. This list is only what was saved.",
+                    fontSize = 12.sp,
+                    color = Color.Gray
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedDate == null,
+                            onClick = { selectedDate = null },
+                            label = { Text("All") }
+                        )
+                    }
+                    items(recordedDates, key = { "history-date-$it" }) { date ->
+                        FilterChip(
+                            selected = selectedDate == date,
+                            onClick = { selectedDate = date },
+                            label = { Text(formatDate(date)) }
+                        )
+                    }
+                }
+            }
+        }
         item {
             Text("Recent Moods", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
-        if (recentMoods.isEmpty()) {
+        if (visibleMoods.isEmpty()) {
             item {
                 Text(
                     "No moods logged yet.",
@@ -1119,7 +1180,7 @@ fun HistoryTab(
             }
         }
 
-        items(recentMoods, key = { "mood-${it.id}" }) { mood ->
+        items(visibleMoods, key = { "mood-${it.id}" }) { mood ->
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1167,7 +1228,7 @@ fun HistoryTab(
             )
         }
         
-        if (recentSymptoms.isEmpty()) {
+        if (visibleSymptoms.isEmpty()) {
             item {
                 Text(
                     "No symptoms logged yet.",
@@ -1178,7 +1239,7 @@ fun HistoryTab(
             }
         }
 
-        items(recentSymptoms, key = { "symptom-${it.id}" }) { symptom ->
+        items(visibleSymptoms, key = { "symptom-${it.id}" }) { symptom ->
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1230,7 +1291,7 @@ fun HistoryTab(
             )
         }
 
-        if (cycleHistory.isEmpty()) {
+        if (visibleCycles.isEmpty()) {
             item {
                 Text(
                     text = "No period history has been recorded yet.",
@@ -1239,7 +1300,7 @@ fun HistoryTab(
                 )
             }
         } else {
-            items(cycleHistory, key = { "cycle_history_${it.id}" }) { cycle ->
+            items(visibleCycles, key = { "cycle_history_${it.id}" }) { cycle ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
@@ -1251,11 +1312,16 @@ fun HistoryTab(
                             text = "Period started: ${formatDate(cycle.startDate)}",
                             fontWeight = FontWeight.SemiBold
                         )
-                        cycle.endDate?.let {
+                        cycle.endDate?.let { end ->
                             Text(
-                                text = "Period ended: ${formatDate(it)}",
+                                text = "Period ended: ${formatDate(end)}",
                                 fontSize = 13.sp
                             )
+                            val days = ChronoUnit.DAYS.between(
+                                Instant.ofEpochMilli(cycle.startDate).atZone(ZoneOffset.UTC).toLocalDate(),
+                                Instant.ofEpochMilli(end).atZone(ZoneOffset.UTC).toLocalDate()
+                            ) + 1
+                            Text(text = "Period length: $days days", fontSize = 13.sp)
                         } ?: Text(
                             text = "End date not recorded",
                             fontSize = 13.sp,
