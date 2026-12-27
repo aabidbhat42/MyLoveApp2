@@ -61,49 +61,12 @@ jobs:
           disable-animations: false
           emulator-boot-timeout: 900
           script: |
-            ready=0
-            for i in $(seq 1 36); do
-              boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
-              adb shell settings get global device_provisioned > /tmp/settings.out 2>/tmp/settings.err || true
-              if [ "$boot" = "1" ] && ! grep -Eq "Can't find service|before system providers|Exception|Error" /tmp/settings.err && adb shell pm path android > /tmp/pm.out 2>/tmp/pm.err && grep -q package /tmp/pm.out; then
-                echo "emulator ready on attempt $i"
-                ready=1
-                break
-              fi
-              echo "emulator not ready attempt $i boot=${boot:-unset}"
-              sleep 5
-            done
-            if [ "$ready" != 1 ]; then
-              echo "emulator package services never became ready"
-              exit 1
-            fi
+            boot_ok=0; i=0; while [ "$i" -lt 36 ]; do i=$((i+1)); boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true); adb shell settings get global device_provisioned > /tmp/settings.out 2>/tmp/settings.err || true; if [ "$boot" = "1" ] && ! grep -Eq "Can't find service|before system providers|Exception|Error" /tmp/settings.err && adb shell pm path android > /tmp/pm.out 2>/tmp/pm.err && grep -q package /tmp/pm.out; then echo "emulator ready on attempt $i"; boot_ok=1; break; fi; echo "emulator not ready attempt $i boot=${boot:-unset}"; sleep 5; done; test "$boot_ok" = 1
             adb shell cmd alarm set-timezone UTC || true
             adb logcat -G 16M || true
             adb logcat -c || true
-            dump_reminder_log() {
-              adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt || true
-              echo '--- reminder log ---'
-              grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true
-              echo '--- process deaths ---'
-              grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true
-            }
-            if ! ./gradlew --max-workers=2 connectedDebugAndroidTest > /tmp/android-test.log 2>&1; then
-              cat /tmp/android-test.log
-              if grep -Eq 'Failed to install|before system providers|Starting 0 tests' /tmp/android-test.log; then
-                echo 'package install raced boot; waiting and retrying once'
-                sleep 20
-                adb wait-for-device
-                if ! ./gradlew --max-workers=2 connectedDebugAndroidTest; then
-                  dump_reminder_log
-                  exit 1
-                fi
-              else
-                dump_reminder_log
-                exit 1
-              fi
-            else
-              cat /tmp/android-test.log
-            fi
+            ./gradlew --max-workers=2 connectedDebugAndroidTest > /tmp/android-test.log 2>&1 || (cat /tmp/android-test.log; if grep -Eq 'Failed to install|before system providers|Starting 0 tests' /tmp/android-test.log; then echo 'package install raced boot; retrying once'; sleep 20; adb wait-for-device; ./gradlew --max-workers=2 connectedDebugAndroidTest || (adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1); else adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1; fi)
+            cat /tmp/android-test.log
 
       - name: Build debug and release APKs
         if: ${{ always() && !cancelled() }}
