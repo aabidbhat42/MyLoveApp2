@@ -2,80 +2,71 @@ package com.example.myloveapp.data.dao
 
 import androidx.room.*
 import com.example.myloveapp.data.models.Cycle
+import com.example.myloveapp.services.CycleTrackerService
+import com.example.myloveapp.services.findOverlappingPeriod
 import kotlinx.coroutines.flow.Flow
 
-/**
- * Data Access Object for Cycle entity
- * Provides database operations for cycle data
- */
 @Dao
 interface CycleDao {
-    
-    /**
-     * Get all cycles ordered by start date (newest first)
-     */
     @Query("SELECT * FROM cycles ORDER BY startDate DESC")
     fun getAllCycles(): Flow<List<Cycle>>
-    
-    /**
-     * Get all cycles as list (for ML training)
-     */
     @Query("SELECT * FROM cycles ORDER BY startDate DESC")
     suspend fun getAllCyclesList(): List<Cycle>
-    
-    /**
-     * Get the most recent cycle
-     */
     @Query("SELECT * FROM cycles ORDER BY startDate DESC LIMIT 1")
     suspend fun getCurrentCycle(): Cycle?
-    
-    /**
-     * Get cycle by ID
-     */
     @Query("SELECT * FROM cycles WHERE id = :cycleId")
     suspend fun getCycleById(cycleId: Long): Cycle?
-    
-    /**
-     * Get cycles within date range
-     */
     @Query("SELECT * FROM cycles WHERE startDate >= :startDate AND startDate <= :endDate ORDER BY startDate DESC")
     suspend fun getCyclesInRange(startDate: Long, endDate: Long): List<Cycle>
-    
-    /**
-     * Insert a new cycle
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Transaction
+    suspend fun findOverlappingCycle(
+        startDate: Long,
+        endDate: Long?,
+        excludeCycleId: Long = 0
+    ): Cycle? = CycleTrackerService().findOverlappingPeriod(
+        getAllCyclesList(),
+        startDate,
+        endDate,
+        excludeCycleId
+    )
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCycle(cycle: Cycle): Long
-    
-    /**
-     * Update an existing cycle
-     */
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAllCycles(cycles: List<Cycle>)
+
+    @Transaction
+    suspend fun insertCycleIfNoOverlap(cycle: Cycle): Long {
+        if (findOverlappingCycle(cycle.startDate, cycle.endDate) != null) return -1L
+        return insertCycle(cycle)
+    }
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertImportedCycle(cycle: Cycle): Long
+    @Query("SELECT COUNT(*) FROM cycles WHERE legacyMenstrualId IS NOT NULL")
+    suspend fun countImportedLegacyCycles(): Int
     @Update
     suspend fun updateCycle(cycle: Cycle)
-    
-    /**
-     * Delete a cycle
-     */
-    @Delete
-    suspend fun deleteCycle(cycle: Cycle)
-    
-    /**
-     * Delete all cycles (for privacy/backup)
-     */
+    /** Keep history intact when a period with linked mood or symptom entries is removed. */
+    @Query("""
+        DELETE FROM cycles
+        WHERE id = :cycleId
+          AND NOT EXISTS (SELECT 1 FROM moods WHERE cycleId = :cycleId)
+          AND NOT EXISTS (SELECT 1 FROM symptoms WHERE cycleId = :cycleId)
+    """)
+    suspend fun deleteCycle(cycleId: Long): Int
+    @Transaction
+    suspend fun deletePeriodAndEntries(cycleId: Long) {
+        deleteMoodsForCycle(cycleId)
+        deleteSymptomsForCycle(cycleId)
+        deleteCycle(cycleId)
+    }
+
+    @Query("DELETE FROM moods WHERE cycleId = :cycleId")
+    suspend fun deleteMoodsForCycle(cycleId: Long)
+
+    @Query("DELETE FROM symptoms WHERE cycleId = :cycleId")
+    suspend fun deleteSymptomsForCycle(cycleId: Long)
+
     @Query("DELETE FROM cycles")
     suspend fun deleteAllCycles()
-    
-    /**
-     * Calculate average cycle length from all cycles
-     */
-    @Query("""
-        SELECT AVG(CASE 
-            WHEN endDate IS NOT NULL THEN (julianday(endDate / 1000.0, 'unixepoch') - julianday(startDate / 1000.0, 'unixepoch'))
-            ELSE (julianday('now') - julianday(startDate / 1000.0, 'unixepoch'))
-        END) as avgLength
-        FROM cycles 
-        WHERE startDate IS NOT NULL
-    """)
-    suspend fun getAverageCycleLength(): Double?
 }
-

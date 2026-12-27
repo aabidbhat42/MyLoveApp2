@@ -24,7 +24,6 @@ abstract class MenstrualDatabase : RoomDatabase() {
                     MenstrualDatabase::class.java,
                     "menstrual_db"
                 )
-                .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance
                 instance

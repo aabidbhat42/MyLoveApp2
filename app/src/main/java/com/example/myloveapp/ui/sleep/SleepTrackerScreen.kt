@@ -297,7 +297,7 @@ fun SleepSettingsTab(
         
         item {
             Text(
-                text = "Wake Alarm",
+                text = "Wake Reminder",
                 fontWeight = FontWeight.Bold,
                 fontSize = 20.sp
             )
@@ -309,7 +309,7 @@ fun SleepSettingsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Schedule gentle morning alarm")
+                    Text("Schedule a daily wake reminder")
                     Button(
                         onClick = {
                             val (hour, minute) = suggestedWakeTime?.let { time ->
@@ -320,16 +320,23 @@ fun SleepSettingsTab(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Schedule Wake Alarm")
+                        Text("Schedule Wake Reminder")
                     }
                     OutlinedButton(
                         onClick = onCancelWake,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Cancel Alarm")
+                        Text("Cancel Reminder")
                     }
                 }
             }
+        }
+        item {
+            Text(
+                text = "These use battery-friendly daily scheduling. Android may delay delivery, so they should not replace a dedicated alarm clock.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

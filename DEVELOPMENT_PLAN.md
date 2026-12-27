@@ -1,256 +1,116 @@
-# My Love App - Stepwise Development Plan
+# My Love App — Product Direction & Development Roadmap
 
-## 🎯 Overview
-Incremental development approach to build the My Love app feature by feature, culminating in DeepSeek AI integration.
+## Product intention
 
----
+My Love is a private, calm Android companion built around five ideas:
 
-## 📋 Phase 1: Foundation & Welcome (✅ COMPLETED)
-- [x] Welcome screen with personalized greeting "Welcome Aayat"
-- [x] Basic navigation from welcome to main UI
-- [x] Theme setup
+1. **Care without noise** — gentle, useful reminders and supportive messages, never a stream of intrusive notifications.
+2. **Faith as a natural part of daily life** — Quran reading, prayer-time information and respectful Islamic reminders.
+3. **Everyday wellbeing** — private cycle, mood and sleep tracking with transparent, non-diagnostic insights.
+4. **Shared memories** — a simple private place for photos, captions and meaningful dates.
+5. **Privacy by default** — personal records stay on the device unless the user deliberately chooses otherwise.
 
----
+The app should feel personal and minimal, not like a medical dashboard or a collection of unrelated utilities. Use a restrained warm palette, consistent typography, generous spacing, quiet motion and clear navigation. Avoid decorative cards that contain placeholder information or controls that do nothing.
 
-## 📋 Phase 2: Core UI Structure
-**Goal**: Build the main navigation foundation
+## Primary navigation
 
-### Step 2.1: Bottom Navigation Bar
-- Add bottom nav with 5 tabs: Home, Islam, Mood, Photos, Settings
-- Implement tab switching with state management
-- Add simple tab icons
+Keep the bottom navigation limited to five destinations:
 
-### Step 2.2: Home Tab (First Feature)
-- Dashboard layout with cards/sections
-- Quick access to:
-  - Current prayer time (placeholder)
-  - Daily greeting message
-  - Quick mood check-in button
-  - Special date notifications (if applicable)
+- Home — a small daily overview and shortcuts to the companion chat and key features.
+- Islam — prayer information and Quran.
+- Cycle — period tracking, mood logging and cycle history.
+- Memories — private photo gallery and special dates.
+- Settings — notification preferences, privacy/data controls and AI configuration.
 
----
+Sleep tracking and notification controls should be reachable from Home or Settings without requiring the user to open the AI chat.
 
-## 📋 Phase 3: Data Persistence
-**Goal**: Setup local storage
+## Architecture principles
 
-### Step 3.1: SQLite Database Setup
-- Add Room database dependency
-- Create entities: UserPreferences, MoodEntry, CycleData, MemoryPhoto
-- Create DAOs for each entity
-- Initialize database on first launch
+- Native Android with Kotlin and Jetpack Compose.
+- Room for local persistence; keep one canonical source of truth for cycle, mood, sleep, photo and special-date records.
+- Repositories and ViewModels own data operations; composables render state and dispatch user actions.
+- Background work should be scheduled with realistic Android guarantees. WorkManager is not an exact alarm service.
+- Prayer times must be calculated for a user-selected or verified location and calculation preferences. Never silently substitute a different city.
+- Cycle predictions are estimates, not medical conclusions. Show uncertainty and let the user correct dates.
+- AI is optional enhancement. The core features must remain usable without an API key or network connection.
+- Do not put service credentials in an APK. A production AI integration should use a server-side proxy; user-supplied keys are a development/personal-use fallback, not strong secret storage.
 
----
+## Current implementation status
 
-## 📋 Phase 4: Prayer Times Feature (First Complete Feature)
-**Goal**: Implement Islamic prayer time notifications
+### Present in the repository
+- Jetpack Compose application shell, welcome screen and bottom navigation.
+- Home screen with quick access to chat, Islam, mood and memories.
+- Quran/Islam screens and translation services.
+- Room-backed cycle, mood, symptom, sleep, photo and special-date data.
+- Cycle and mood ViewModels and screens.
+- Sleep timer, sleep history and reminder UI.
+- Photo gallery and private photo storage.
+- Special-date notification/celebration logic.
+- DeepSeek chat and API-key settings.
+- Notification preferences and WorkManager scheduling.
 
-### Step 4.1: Location Services
-- Request location permissions
-- Get user's current location (GPS)
-- Store location preferences
+### Known gaps to close
+- The old development plan was stale and did not reflect the existing implementation.
+- The menstrual module has a separate Room database and data model alongside the main cycle database. These must be consolidated with a deliberate, data-preserving migration.
+- The former menstrual landing screen contained placeholder click handlers. The Cycle destination is being connected to the existing cycle/mood implementation instead.
+- The AI destination previously had no matching main-screen content; AI chat remains accessible from Home.
+- Prayer-time location and calculation preferences need a complete user flow before prayer reminders can be considered reliable.
+- Prayer reminders need daily recalculation because prayer times change through the year; repeating yesterday's clock time is not sufficient.
+- Notification permission, exact-alarm restrictions, reboot/time-zone changes and scheduling failures need clear handling.
+- Database migrations and backup/export behaviour need tests before release.
+- Home and Settings need a coherent route to sleep and notification controls.
+- Automated build and test results must be green before merging.
 
-### Step 4.2: AlAdhan API Integration
-- Add HTTP client (Retrofit/OkHttp)
-- Call AlAdhan API to fetch prayer times
-- Parse and store daily prayer times
-- Handle timezone changes
+## Sequential delivery plan
 
-### Step 4.3: Prayer Time Display
-- Show current/next prayer time on Home tab
-- Display countdown to next prayer
-- Show all 5 daily prayers in Islam tab
+### Stage 1 — Security and build foundation
+- Remove credential logging and HTTP body logging.
+- Remove APK-bundled API credentials.
+- Disable destructive database migration fallbacks.
+- Correct the CI JDK and workflow triggers.
+- Validate builds and tests.
 
-### Step 4.4: Prayer Notifications
-- Schedule local notifications for each prayer
-- Customize notification messages ("My love, time for Fajr 🌅")
-- Handle notification permissions
+### Stage 2 — Navigation and feature wiring
+- Keep the five primary destinations.
+- Ensure every visible navigation item opens a real screen.
+- Connect Cycle to the existing cycle and mood implementation.
+- Make Sleep and notification settings discoverable without entering AI chat.
+- Remove or replace placeholder actions.
 
----
+### Stage 3 — Data integrity
+- Consolidate the duplicate menstrual database/model into the canonical cycle database.
+- Migrate existing menstrual records without silently dropping them.
+- Add explicit Room migrations and repository tests.
+- Add data export and deletion controls with clear confirmation.
 
-## 📋 Phase 5: Mood & Cycle Tracker
-**Goal**: Implement mood logging and cycle tracking
+### Stage 4 — Prayer and notification reliability
+- Add explicit location selection and permission handling.
+- Expose calculation method and Hanafi/Shafi Asr preference where relevant.
+- Display the location and calculation settings used for prayer times.
+- Recalculate prayer reminders daily and after date/time-zone changes.
+- Explain notification delivery limits and Android permission requirements.
 
-### Step 5.1: Mood Entry UI
-- Simple mood selection buttons (happy, sad, anxious, etc.)
-- Optional notes field
-- Save mood entries to database
+### Stage 5 — Minimal UI system
+- Apply one consistent spacing, shape, typography and colour system.
+- Remove redundant cards, emoji-as-icons and placeholder copy.
+- Add meaningful empty, loading, success and error states.
+- Support light and dark themes with accessible contrast.
+- Keep animations subtle and purposeful.
 
-### Step 5.2: Cycle Tracker UI
-- Period start date picker
-- Cycle length input (default 28 days)
-- Display current cycle phase
-- Predict next period date
+### Stage 6 — Feature completion
+- Complete cycle logging, predictions, mood and symptom history.
+- Complete sleep tracking and reminder flows.
+- Complete photo add/view/edit/delete and special-date flows.
+- Ensure Quran content and translations handle offline/loading/error states.
+- Keep AI chat optional and isolated from core personal data unless the user explicitly enables sharing.
 
-### Step 5.3: Basic AI Suggestions (Local Logic First)
-- Simple rule-based mood suggestions based on cycle phase
-- Comfort messages based on predicted cycle state
-- Display suggestions in Mood tab
+### Stage 7 — Verification and release
+- Unit-test date calculations, repositories and notification scheduling.
+- Run Android instrumentation/UI tests on supported API levels.
+- Verify upgrade paths from existing database versions.
+- Test permissions denied, offline mode, reboot and time-zone changes.
+- Produce a signed release build only after CI is green and privacy/security checks pass.
 
----
+## Working rule
 
-## 📋 Phase 6: Photo Memories
-**Goal**: Store and display shared memories
-
-### Step 6.1: Photo Storage
-- Request storage permissions
-- Image picker integration
-- Save photos to app's private directory
-- Store photo metadata in database
-
-### Step 6.2: Photo Gallery UI
-- Grid layout for photos
-- Add caption/love note to each photo
-- View individual photos with captions
-
-### Step 6.3: Random Memory Notifications
-- Schedule random pop-up notifications with photos
-- "Remember this day? I still do 💕"
-
----
-
-## 📋 Phase 7: Custom Notifications & Reminders
-**Goal**: Time-based personalized messages
-
-### Step 7.1: Notification Service
-- Central notification manager
-- Schedule recurring reminders:
-  - Hydration ("Don't forget your water, jaan 💧")
-  - Sleep reminders ("It's time to rest, my sunshine 🌙")
-- Custom notification tones
-
-### Step 7.2: Special Dates Recognition
-- Hardcode special dates: Nov 2, Apr 4, Nov 9, Nov 24
-- Custom animations/colors on these dates
-- Personalized messages
-- Optional background music
-
-### Step 7.3: Affectionate Nickname Pop-ups
-- Customizable nickname list
-- Random nickname notifications throughout day
-- Toggle on/off in settings
-
----
-
-## 📋 Phase 8: Settings & Preferences
-**Goal**: User customization
-
-### Step 8.1: Settings UI
-- Toggle switches for all notification types
-- Nickname customization editor
-- Theme preferences
-- Data backup/export option
-
-### Step 8.2: Data Management
-- Local data retention settings
-- Delete all data option
-- Export/import preferences (future: Google Drive)
-
----
-
-## 📋 Phase 9: UI/UX Polish
-**Goal**: Beautiful, emotionally warm design
-
-### Step 9.1: Color Theme
-- Pastel pink, soft gold, white, light teal palette
-- Apply throughout app
-- Gradient backgrounds
-
-### Step 9.2: Typography
-- Rounded sans-serif font
-- Appropriate font sizes and weights
-- Text color hierarchy
-
-### Step 9.3: Animations
-- Smooth page transitions
-- Heart/moon/star animations (Lottie or Compose animations)
-- Loading states
-- Button interactions
-
----
-
-## 📋 Phase 10: AI Enhancement - DeepSeek Integration 🎯
-**Goal**: Integrate DeepSeek AI for intelligent, personalized interactions
-
-### Step 10.1: DeepSeek API Setup
-- Add DeepSeek API dependency
-- Secure API key storage (environment variables or encrypted storage)
-- Create DeepSeek service interface
-
-### Step 10.2: Intelligent Mood Insights
-- Send mood history to DeepSeek for pattern analysis
-- Generate personalized comfort messages
-- Predict emotional states based on cycle + mood data
-- Return contextually aware suggestions
-
-### Step 10.3: Personalized Quotes & Messages
-- Generate daily inspirational quotes
-- Create romantic/affectionate messages tailored to user
-- Faith-based reflections and reminders
-- Context-aware responses (time of day, special dates, cycle phase)
-
-### Step 10.4: Conversation Mode (Optional)
-- Chat interface where Aayat can talk to the app
-- AI responds as caring companion
-- Remembers context and preferences
-- Provides emotional support and reminders
-
-### Step 10.5: Advanced Personalization
-- AI learns from usage patterns
-- Adapts notification frequency and tone
-- Suggests activities based on mood/cycle
-- Generates unique daily reflections
-
----
-
-## 📋 Phase 11: Widget Support (Future)
-- Home screen widgets
-- Prayer time widget
-- Daily quote widget
-- Love message widget
-
----
-
-## 🚀 Implementation Strategy
-
-### Development Approach:
-1. **One feature at a time** - Complete each step before moving to next
-2. **Test incrementally** - Ensure each feature works before adding complexity
-3. **Iterate on UI** - Polish as we go, don't wait until end
-4. **Save DeepSeek for last** - Build solid foundation first, then enhance with AI
-
-### Technology Stack:
-- **UI**: Jetpack Compose (Kotlin)
-- **Database**: Room (SQLite wrapper)
-- **Networking**: Retrofit or Ktor
-- **Notifications**: WorkManager + NotificationManager
-- **Location**: Google Play Services Location
-- **DeepSeek**: REST API integration
-- **Image Picker**: Jetpack Activity Result API
-
----
-
-## 📝 Current Status
-- ✅ Phase 1: Foundation & Welcome Screen
-- 🔄 Next: Phase 2.1 - Bottom Navigation Bar
-
----
-
-## 🎨 Design Principles (To Maintain Throughout)
-- **Emotionally warm**: Every message should feel personal and affectionate
-- **Minimalist**: Clean, uncluttered interfaces
-- **Spiritually grounded**: Respectful, authentic Islamic content
-- **Privacy-first**: All data stored locally unless explicitly shared
-
----
-
-## 📌 Notes
-- All personal data remains local by default
-- DeepSeek API will be added last to enhance existing features
-- Special dates can be customized later
-- Backup/restore can be added in Phase 8.2
-
----
-
-*Last Updated: [Current Date]*
-*Next Milestone: Bottom Navigation Implementation*
-
+Work in small, reviewable commits. Inspect the existing implementation before changing it, preserve user data, build/test after each coherent stage, and do not mark a feature complete merely because its screen exists.

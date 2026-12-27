@@ -45,6 +45,9 @@ interface PhotoDao {
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPhoto(photo: PhotoMemory): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllPhotos(photos: List<PhotoMemory>)
     
     /**
      * Update an existing photo memory

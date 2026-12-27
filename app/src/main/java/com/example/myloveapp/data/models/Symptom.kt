@@ -25,21 +25,28 @@ data class Symptom(
     val cycleId: Long,
     val date: Long, // Timestamp in milliseconds
     val symptomType: SymptomType,
-    val intensity: Int // 1-5 scale (1=mild, 5=severe)
+    val intensity: Int, // 1-5 scale (1=mild, 5=severe)
+    val customLabel: String? = null
 )
 
 /**
  * Enum for symptom types
  */
-enum class SymptomType(val displayName: String) {
-    CRAMPS("Cramps"),
-    HEADACHE("Headache"),
-    BLOATING("Bloating"),
-    FATIGUE("Fatigue"),
-    MOOD_SWINGS("Mood Swings"),
-    BACKACHE("Backache"),
-    BREAST_TENDERNESS("Breast Tenderness"),
+enum class SymptomType(val displayName: String, val pmsRelated: Boolean = false) {
+    CRAMPS("Cramps", true),
+    HEADACHE("Headache", true),
+    BLOATING("Bloating", true),
+    FATIGUE("Fatigue", true),
+    MOOD_SWINGS("Mood swings", true),
+    BACKACHE("Backache", true),
+    BREAST_TENDERNESS("Breast tenderness", true),
     NAUSEA("Nausea"),
-    OTHER("Other")
+    OTHER("Something else"),
+    ACNE("Acne", true),
+    SPOTTING("Spotting"),
+    CRAVINGS("Cravings", true),
+    INSOMNIA("Trouble sleeping", true),
+    PELVIC_PAIN("Pelvic pain"),
+    DISCHARGE("Discharge")
 }
 

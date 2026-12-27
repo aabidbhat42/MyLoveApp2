@@ -159,13 +159,21 @@ fun IslamScreen(
         PrayerTimesSection(
             prayerTimes = uiState.prayerTimes,
             isLoading = uiState.isLoadingPrayers,
+            city = uiState.prayerCity,
+            country = uiState.prayerCountry,
+            error = uiState.prayerError,
+            onLocationSave = { city, country -> viewModel.setLocation(city, country) },
             onRefresh = { viewModel.loadPrayerTimes() }
         )
         
         Spacer(modifier = Modifier.height(16.dp))
         
         Spacer(modifier = Modifier.height(16.dp))
-        
+
+        DailyDuaTasbihSection()
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         // Bedtime Verse Feature
         BedtimeVerseSection(
             quranService = remember { QuranService() },
@@ -354,6 +362,14 @@ fun DailyVerseSection(
                         }
                     }
                     
+                    if (translationLanguage == "roman_urdu") {
+                        Text(
+                            text = "Roman Urdu coverage is limited; English is shown when a local meaning is unavailable.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     // Display translation text
                     if (displayedTranslation.isNotEmpty()) {
                         Text(
@@ -395,8 +411,8 @@ fun DailyVerseSection(
                                 } else {
                                     try {
                                         // Use audio URL from API if available, otherwise use fallback
-                                        val audioUrl = verse.audioUrl 
-                                            ?: quranService.getAudioUrl(verse.surahNumber, verse.ayahNumber)
+                                        val audioUrl = verse.audioUrl?.takeIf { it.isNotBlank() }
+                                            ?: requireNotNull(quranService.getAudioUrl(verse.surahNumber, verse.ayahNumber))
                                         
                                         mediaPlayer = MediaPlayer().apply {
                                             setDataSource(audioUrl)
@@ -465,16 +481,22 @@ fun DailyVerseSection(
 fun PrayerTimesSection(
     prayerTimes: List<com.example.myloveapp.services.PrayerTimeService.PrayerTime>,
     isLoading: Boolean,
+    city: String,
+    country: String,
+    error: String?,
+    onLocationSave: (String, String) -> Unit,
     onRefresh: () -> Unit
 ) {
+    var showLocationEditor by remember { mutableStateOf(false) }
+    var cityInput by remember(city) { mutableStateOf(city) }
+    var countryInput by remember(country) { mutableStateOf(country) }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color.White
-        ),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
@@ -494,11 +516,56 @@ fun PrayerTimesSection(
                     fontWeight = FontWeight.Bold,
                     color = IslamicBlue
                 )
-                TextButton(onClick = onRefresh) {
-                    Text("🔄 Refresh")
+                TextButton(onClick = onRefresh, enabled = !isLoading) {
+                    Text("Refresh")
                 }
             }
-            
+
+            Text(
+                text = "Location: $city, $country",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = {
+                cityInput = city
+                countryInput = country
+                showLocationEditor = !showLocationEditor
+            }) {
+                Text(if (showLocationEditor) "Cancel location change" else "Change location")
+            }
+
+            if (showLocationEditor) {
+                OutlinedTextField(
+                    value = cityInput,
+                    onValueChange = { cityInput = it },
+                    label = { Text("City") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = countryInput,
+                    onValueChange = { countryInput = it },
+                    label = { Text("Country") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        onLocationSave(cityInput.trim(), countryInput.trim())
+                        showLocationEditor = false
+                    },
+                    enabled = cityInput.isNotBlank() && countryInput.isNotBlank() && !isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Save location and update prayer times")
+                }
+                Text(
+                    text = "Times are calculated for the selected city using the Karachi method and Hanafi Asr.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             if (isLoading) {
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -510,14 +577,14 @@ fun PrayerTimesSection(
                     )
                 }
             } else if (prayerTimes.isNotEmpty()) {
-                prayerTimes.forEach { prayer ->
-                    PrayerTimeRow(prayer = prayer)
-                }
+                prayerTimes.forEach { prayer -> PrayerTimeRow(prayer = prayer) }
             } else {
                 Text(
-                    text = "Prayer times will be loaded based on your location",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = error ?: "Prayer times are unavailable. Check the city and country, then refresh.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
                 )
+                TextButton(onClick = onRefresh) { Text("Try again") }
             }
         }
     }
@@ -654,10 +721,9 @@ fun BedtimeVerseSection(
                                 isPlaying = false
                             } else {
                                 try {
-                                    val audioUrl = quranService.getAudioUrl(
-                                        bedtimeVerse!!.surahNumber,
-                                        bedtimeVerse!!.ayahNumber
-                                    )
+                                    val verse = bedtimeVerse!!
+                                    val audioUrl = verse.audioUrl?.takeIf { it.isNotBlank() }
+                                        ?: requireNotNull(quranService.getAudioUrl(verse.surahNumber, verse.ayahNumber))
                                     mediaPlayer = MediaPlayer().apply {
                                         setDataSource(audioUrl)
                                         prepareAsync()

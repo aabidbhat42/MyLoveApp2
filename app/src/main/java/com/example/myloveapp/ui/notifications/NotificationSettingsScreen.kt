@@ -163,12 +163,42 @@ fun NotificationSettingsScreen(
                 style = MaterialTheme.typography.titleLarge
             )
             
+            var prayerCity by remember(uiState.prayerCity) { mutableStateOf(uiState.prayerCity) }
+            var prayerCountry by remember(uiState.prayerCountry) { mutableStateOf(uiState.prayerCountry) }
+
             Text(
-                text = "Prayer time notifications are automatically scheduled based on your location using the AlAdhan API.",
+                text = "Choose the location used to calculate your daily prayer times.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            
+            OutlinedTextField(
+                value = prayerCity,
+                onValueChange = { prayerCity = it },
+                label = { Text("City") },
+                placeholder = { Text("e.g. Srinagar") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = prayerCountry,
+                onValueChange = { prayerCountry = it },
+                label = { Text("Country") },
+                placeholder = { Text("e.g. India") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "Calculation: Karachi method · Hanafi Asr",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { viewModel.savePrayerLocation(prayerCity, prayerCountry) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Prayer Location")
+            }
+
             Button(
                 onClick = { viewModel.schedulePrayerNotifications() },
                 modifier = Modifier.fillMaxWidth()

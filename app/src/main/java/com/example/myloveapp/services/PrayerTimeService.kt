@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
@@ -63,8 +64,8 @@ class PrayerTimeService {
     
     /**
      * Fetch prayer times for a given location
-     * @param latitude Latitude (optional, defaults to 0.0)
-     * @param longitude Longitude (optional, defaults to 0.0)
+     * @param latitude Latitude of the user's selected location.
+     * @param longitude Longitude of the user's selected location.
      * @param date Date in format DD-MM-YYYY (optional, defaults to today)
      * @return List of PrayerTime objects
      */
@@ -76,13 +77,15 @@ class PrayerTimeService {
         try {
             val today = date ?: SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
             
-            // Build URL with location or use default calculation method
-            val url = if (latitude != 0.0 && longitude != 0.0) {
-                "$BASE_URL/$today?latitude=$latitude&longitude=$longitude&method=2"
-            } else {
-                // Use default location (can be customized)
-                "$BASE_URL/$today?latitude=24.7136&longitude=46.6753&method=2" // Default: Riyadh
+            // Never silently substitute another city: prayer times depend on location.
+            if (!latitude.isFinite() || !longitude.isFinite() ||
+                latitude !in -90.0..90.0 || longitude !in -180.0..180.0 ||
+                (latitude == 0.0 && longitude == 0.0)
+            ) {
+                Log.w(TAG, "Valid coordinates are required to calculate prayer times")
+                return@withContext emptyList()
             }
+            val url = "$BASE_URL/$today?latitude=$latitude&longitude=$longitude&method=2"
             
             val request = Request.Builder()
                 .url(url)
@@ -168,6 +171,71 @@ class PrayerTimeService {
         }
     }
     
+    /**
+     * Fetch prayer times for a manually selected city. AlAdhan's city endpoint
+     * avoids silently substituting device coordinates or another location.
+     */
+    suspend fun getPrayerTimesForCity(
+        city: String,
+        country: String,
+        method: Int = 1,
+        school: Int = 1,
+        date: String? = null
+    ): List<PrayerTime> = withContext(Dispatchers.IO) {
+        val cleanCity = city.trim()
+        val cleanCountry = country.trim()
+        if (cleanCity.isBlank() || cleanCountry.isBlank() || method !in 0.. calculationMethodMax ||
+            school !in 0..1
+        ) return@withContext emptyList()
+
+        try {
+            val today = date ?: SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date())
+            val url = "https://api.aladhan.com/v1/timingsByCity/$today".toHttpUrl().newBuilder()
+                .addQueryParameter("city", cleanCity)
+                .addQueryParameter("country", cleanCountry)
+                .addQueryParameter("method", method.toString())
+                .addQueryParameter("school", school.toString())
+                .build()
+            val request = Request.Builder().url(url).get().build()
+            val response = okHttpClient.newCall(request).execute()
+            val body = response.body?.string()
+            if (!response.isSuccessful || body == null) {
+                Log.e(TAG, "City prayer-time request failed: HTTP ${response.code}")
+                return@withContext emptyList()
+            }
+            val parsedResponse = gson.fromJson(body, PrayerTimesResponse::class.java)
+            val timings = parsedResponse.data?.timings ?: return@withContext emptyList()
+            val rawMeta = (gson.fromJson(body, Map::class.java) as? Map<*, *>)?.get("data") as? Map<*, *>
+            val meta = rawMeta?.get("meta") as? Map<*, *>
+            val timezoneName = meta?.get("timezone") as? String
+            val dateFormat = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.US).apply {
+                if (!timezoneName.isNullOrBlank()) timeZone = TimeZone.getTimeZone(timezoneName)
+            }
+            val entries = listOf(
+                FAJR to timings.Fajr,
+                DHUHR to timings.Dhuhr,
+                ASR to timings.Asr,
+                MAGHRIB to timings.Maghrib,
+                ISHA to timings.Isha
+            )
+            entries.mapNotNull { (name, raw) ->
+                val clock = raw?.substringBefore(" ")?.trim() ?: return@mapNotNull null
+                try {
+                    val parsed = dateFormat.parse("$today $clock") ?: return@mapNotNull null
+                    PrayerTime(name, parsed, clock)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not parse $name time '$raw'", e)
+                    null
+                }
+            }.sortedBy { it.time }
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not fetch prayer times for $cleanCity, $cleanCountry", e)
+            emptyList()
+        }
+    }
+
+    private val calculationMethodMax = 23
+
     /**
      * Get next prayer time from current time
      */
