@@ -26,7 +26,8 @@ class CycleReminderReceiver : BroadcastReceiver() {
             // Direct calls have no PendingResult. Wait on this thread so the refresh finishes
             // before the caller continues. Do not block the main looper: WorkManager and Room
             // can post back to it.
-            if (!work.join(REFRESH_JOIN_MS)) {
+            work.join(REFRESH_JOIN_MS)
+            if (work.isAlive) {
                 Log.e(TAG, "Cycle reminder refresh did not finish within ${REFRESH_JOIN_MS}ms")
             }
         }
