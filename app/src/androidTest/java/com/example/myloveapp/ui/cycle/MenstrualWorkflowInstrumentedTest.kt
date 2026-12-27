@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
 import com.example.myloveapp.MainActivity
@@ -56,6 +57,13 @@ class MenstrualWorkflowInstrumentedTest {
             .edit().clear().commit()
         context.getSharedPreferences("legacy_migration_state", 0)
             .edit().putBoolean("menstrual_db_import_v1_completed", true).commit()
+        // The setup calendar's enter animation never reaches idle on the emulator when
+        // animator scale is left at 1, so the rest of the workflow cannot be checked.
+        listOf("animator_duration_scale", "transition_animation_scale", "window_animation_scale").forEach { key ->
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("settings put global $key 0")
+                .close()
+        }
     }
 
     @Test
