@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -159,12 +160,17 @@ class CycleTrackerViewModel(
         val scheduleKey = "${profile.remindersEnabled}|${profile.discreetReminders}|$nextPeriod|$inPmsWindow|$allowed"
         if (scheduleKey != lastScheduleKey) {
             lastScheduleKey = scheduleKey
-            careScheduler.reschedule(
-                enabled = profile.remindersEnabled,
-                discreet = profile.discreetReminders,
-                nextPeriod = nextPeriod,
-                inPmsWindow = inPmsWindow
-            )
+            // WorkManager and notification IPC must not run on the main thread. The
+            // instrumented scheduler uses a test executor, and a blocking call here leaves
+            // Compose stuck in setContent.
+            viewModelScope.launch(Dispatchers.IO) {
+                careScheduler.reschedule(
+                    enabled = profile.remindersEnabled,
+                    discreet = profile.discreetReminders,
+                    nextPeriod = nextPeriod,
+                    inPmsWindow = inPmsWindow
+                )
+            }
         }
     }
 

@@ -15,8 +15,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import java.util.concurrent.Executors
 import androidx.work.workDataOf
 import com.example.myloveapp.MainActivity
 import com.example.myloveapp.repository.CycleProfileRepository
@@ -60,7 +60,9 @@ class CycleReminderWorkTest {
         if (!workManagerReady) {
             val config = Configuration.Builder()
                 .setMinimumLoggingLevel(android.util.Log.DEBUG)
-                .setExecutor(SynchronousExecutor())
+                .setExecutor(Executors.newSingleThreadExecutor { runnable ->
+                    Thread(runnable, "cycle-reminder-test-wm").apply { isDaemon = true }
+                })
                 .setInitializationExceptionHandler { error ->
                     Log.e("CycleReminderStep", "workmanager init: ${error.stackTraceToString()}")
                 }
@@ -305,7 +307,12 @@ class CycleReminderWorkTest {
             now = now,
             notificationsAllowed = true
         )
-        assertFalse(manager.activeNotifications.any { it.id == CYCLE_PERIOD_NOTIFICATION_ID })
+        assertTrue(
+            "period reminder stayed visible after it was no longer due: " +
+                manager.activeNotifications.filter { it.id == CYCLE_PERIOD_NOTIFICATION_ID }
+                    .map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) },
+            waitUntilCleared(manager, CYCLE_PERIOD_NOTIFICATION_ID)
+        )
         assertEquals(1, awaitCount(CYCLE_LOG_REMINDER, 1))
         assertEquals(1, awaitCount(CYCLE_PERIOD_REMINDER, 1))
     }

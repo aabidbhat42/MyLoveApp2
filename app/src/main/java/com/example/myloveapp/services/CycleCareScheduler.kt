@@ -1,5 +1,6 @@
 package com.example.myloveapp.services
 
+import android.app.NotificationManager
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -26,6 +27,7 @@ class CycleCareScheduler(context: Context) {
     private val appContext = context.applicationContext
     private val workManager = WorkManager.getInstance(appContext)
     private val notifications = NotificationManagerCompat.from(appContext)
+    private val notificationManager = appContext.getSystemService(NotificationManager::class.java)
 
     private val gate = Any()
 
@@ -68,7 +70,7 @@ class CycleCareScheduler(context: Context) {
             enqueue(reminder, elapsedRealtime, ExistingWorkPolicy.REPLACE)
         }
         val activeIds = try {
-            notifications.activeNotifications.map { it.id }.toSet()
+            notificationManager.activeNotifications.map { it.id }.toSet()
         } catch (error: RuntimeException) {
             android.util.Log.e("CycleReminder", "Could not read active reminders", error)
             emptySet()
@@ -80,7 +82,7 @@ class CycleCareScheduler(context: Context) {
             val notificationId = cycleReminderNotificationId(workName)
             try {
                 if (due == null) {
-                    notifications.cancel(notificationId)
+                    notificationManager.cancel(notificationId)
                 } else if (notificationId in activeIds) {
                     NotificationService(appContext).showCycleCareNotification(
                         due.title,
@@ -159,7 +161,7 @@ class CycleCareScheduler(context: Context) {
         ).firstOrNull { it.workName == CYCLE_LOG_REMINDER }
         if (next == null || next.delayMillis <= 0L) {
             workManager.cancelUniqueWork(CYCLE_LOG_REMINDER)
-            notifications.cancel(CYCLE_LOG_NOTIFICATION_ID)
+            notificationManager.cancel(CYCLE_LOG_NOTIFICATION_ID)
             return
         }
         val existing = workManager.getWorkInfosForUniqueWork(CYCLE_LOG_REMINDER).get()
