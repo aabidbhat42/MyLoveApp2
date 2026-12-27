@@ -59,6 +59,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          cores: 4
+          ram-size: 3072M
+          heap-size: 512M
           disable-animations: false
           emulator-boot-timeout: 900
           script: |
