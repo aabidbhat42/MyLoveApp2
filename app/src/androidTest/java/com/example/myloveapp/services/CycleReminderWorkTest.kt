@@ -370,8 +370,14 @@ class CycleReminderWorkTest {
         )
         assertEquals(Notification.VISIBILITY_PRIVATE, built.visibility)
         assertEquals("Cycle log", built.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
-        assertTrue(built.flags and Notification.FLAG_AUTO_CANCEL != 0)
-        assertTrue(built.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertTrue(
+            "auto-cancel flag missing from ${built.flags}",
+            built.flags and Notification.FLAG_AUTO_CANCEL != 0
+        )
+        assertTrue(
+            "only-alert-once flag missing from ${built.flags}",
+            built.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+        )
         val publicVersion = checkNotNull(built.publicVersion)
         val lockScreen = "${publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE)} ${
             publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT)
@@ -379,15 +385,22 @@ class CycleReminderWorkTest {
         listOf("period", "cycle", "pms", "bleed", "ovulation").forEach { word ->
             assertFalse(lockScreen, lockScreen.contains(word))
         }
-        assertNotNull(built.contentIntent)
+        assertNotNull("cycle reminder has no content intent", built.contentIntent)
+        val probe = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            putExtra(EXTRA_OPEN_CYCLE, true)
+        }
         val same = PendingIntent.getActivity(
             context,
             CYCLE_REMINDER_CONTENT_REQUEST,
-            Intent(context, MainActivity::class.java),
+            probe,
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )
-        assertNotNull(same)
-        step("built-ok")
+        assertNotNull(
+            "immutable cycle PendingIntent was not registered for request $CYCLE_REMINDER_CONTENT_REQUEST",
+            same
+        )
+        step("built-ok flags=${built.flags}")
 
         val manager = context.getSystemService(NotificationManager::class.java)
         step("full-post")
@@ -415,7 +428,10 @@ class CycleReminderWorkTest {
         val posted = manager.activeNotifications.first { it.id == CYCLE_LOG_NOTIFICATION_ID }.notification
         assertEquals("Cycle log", posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         manager.cancel(CYCLE_LOG_NOTIFICATION_ID)
-        assertFalse(manager.activeNotifications.any { it.id == CYCLE_LOG_NOTIFICATION_ID })
+        assertTrue(
+            "still active after cancel ${manager.activeNotifications.map { it.id }}",
+            waitUntilCleared(manager, CYCLE_LOG_NOTIFICATION_ID)
+        )
         step("cancelled")
     }
 
@@ -449,7 +465,10 @@ class CycleReminderWorkTest {
                 Manifest.permission.POST_NOTIFICATIONS
             )
         }
-        assertTrue(scheduler.notificationsAllowed())
+        assertTrue(
+            "notification permission was not visible to the scheduler",
+            scheduler.notificationsAllowed()
+        )
     }
 
     private fun deliverBroadcast(receiver: CycleReminderReceiver, action: String) {
