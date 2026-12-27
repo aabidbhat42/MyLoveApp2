@@ -29,3 +29,10 @@ app/release/
 *.aab
 *.ap_
 *.dex
+
+# Android release signing material - never commit these files
+*.jks
+*.keystore
+*.p12
+keystore.properties
+signing.properties
