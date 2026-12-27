@@ -23,14 +23,13 @@ class CycleReminderReceiver : BroadcastReceiver() {
         }
         work.start()
         if (pending == null) {
-            // No broadcast result to extend. Wait so a direct call finishes before the next
-            // test, and so Room is not queried on the main thread.
-            work.join(REFRESH_JOIN_MS)
+            // Direct calls have no PendingResult. Wait until the refresh finishes so a later
+            // test cannot observe a half-updated schedule, and so Room stays off the main thread.
+            work.join()
         }
     }
 
     private companion object {
         const val TAG = "CycleReminder"
-        const val REFRESH_JOIN_MS = 5_000L
     }
 }

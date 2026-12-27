@@ -207,6 +207,7 @@ class CycleReminderWorkTest {
 
     @Test
     fun bootTimezoneAndClockBroadcastsRescheduleOnce() {
+        grantNotifications()
         profile.setReminders(true, true)
         val receiver = CycleReminderReceiver()
         listOf(
@@ -407,7 +408,10 @@ class CycleReminderWorkTest {
                 channelVisibility == Notification.VISIBILITY_PRIVATE || channelVisibility == -1000
             )
         }
-        assertTrue("active ids after full post", waitForNotification(manager, CYCLE_LOG_NOTIFICATION_ID))
+        assertTrue(
+            "active ids after full post ${manager.activeNotifications.map { it.id }}",
+            waitForNotification(manager, CYCLE_LOG_NOTIFICATION_ID)
+        )
         val posted = manager.activeNotifications.first { it.id == CYCLE_LOG_NOTIFICATION_ID }.notification
         assertEquals("Cycle log", posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         manager.cancel(CYCLE_LOG_NOTIFICATION_ID)
