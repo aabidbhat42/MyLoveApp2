@@ -1,5 +1,6 @@
 package com.example.myloveapp.ui.cycle
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +25,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import com.example.myloveapp.data.models.Cycle
 import com.example.myloveapp.services.CycleInsight
 import com.example.myloveapp.services.FertileEstimate
@@ -152,6 +154,9 @@ fun CycleTrackerScreen(
                     fertile = cycleState.fertile,
                     inPmsWindow = cycleState.inPmsWindow,
                     suggestions = cycleState.insight?.suggestions.orEmpty(),
+                    insightSummary = cycleState.insight?.summary,
+                    recentMoods = recentMoods,
+                    recentSymptoms = recentSymptoms,
                     remindersEnabled = cycleState.remindersEnabled,
                     discreetReminders = cycleState.discreetReminders,
                     pinEnabled = cycleState.pinEnabled,
@@ -163,6 +168,11 @@ fun CycleTrackerScreen(
                     onClearSetupError = { cycleViewModel.clearError() },
                     onLogPeriodStart = { date -> cycleViewModel.logPeriodStart(date) },
                     onLogPeriodEnd = { date -> cycleViewModel.logPeriodEnd(date) },
+                    onSetFlow = { cycleViewModel.setFlowLevel(it) },
+                    onLogSymptom = { type, intensity, custom ->
+                        moodViewModel.logSymptom(type, intensity, custom)
+                    },
+                    onOpenLog = { selectedTab = 1 },
                     onRemindersChange = { enabled, discreet ->
                         cycleViewModel.setReminderPreferences(enabled, discreet)
                     },
@@ -198,11 +208,9 @@ fun CycleTrackerScreen(
 }
 
 /**
- * Dashboard tab showing cycle info, predictions, and daily message.
- * The setup card keeps the existing pastel card layout while collecting the user's
- * actual starting data before making estimates.
+ * Dashboard overview. Setup stays compact so logging stays reachable.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DashboardTab(
     cycleDisplay: com.example.myloveapp.data.models.CycleDisplay?,
@@ -215,6 +223,9 @@ fun DashboardTab(
     fertile: FertileEstimate?,
     inPmsWindow: Boolean,
     suggestions: List<String>,
+    insightSummary: String?,
+    recentMoods: List<com.example.myloveapp.data.models.Mood>,
+    recentSymptoms: List<com.example.myloveapp.data.models.Symptom>,
     remindersEnabled: Boolean,
     discreetReminders: Boolean,
     pinEnabled: Boolean,
@@ -224,6 +235,9 @@ fun DashboardTab(
     onClearSetupError: () -> Unit,
     onLogPeriodStart: (Long) -> Unit,
     onLogPeriodEnd: (Long) -> Unit,
+    onSetFlow: (Int) -> Unit,
+    onLogSymptom: (SymptomType, Int, String?) -> Unit,
+    onOpenLog: () -> Unit,
     onRemindersChange: (Boolean, Boolean) -> Unit,
     onSetPin: (String) -> Unit,
     onClearPin: () -> Unit
@@ -301,29 +315,31 @@ fun DashboardTab(
         }
         LazyColumn(
             modifier = Modifier.weight(1f).testTag("cycle-dashboard-list"),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
         if (requiresInitialSetup) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE5F1))
+                    colors = trackerCardColors()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Start with your cycle", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("Start with your cycle", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                         Text(
                             "Add the first day of your most recent period and your usual cycle lengths. " +
                                 "Your dates stay on this device.",
-                            fontSize = 14.sp
+                            fontSize = 13.sp,
+                            color = trackerMuted()
                         )
                         Button(
                             onClick = {
                                 onClearSetupError()
                                 showSetupDialog = true
                             },
+                            colors = trackerButtonColors(),
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Set up tracking") }
                     }
@@ -335,12 +351,11 @@ fun DashboardTab(
             dailyMessage?.let { message ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE5F1))
+                    colors = trackerCardColors()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("💌 Today's Message", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(message, fontSize = 16.sp)
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Today", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(message, fontSize = 14.sp)
                     }
                 }
             }
@@ -349,16 +364,17 @@ fun DashboardTab(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))
+                colors = trackerCardColors()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("📅 Cycle Information", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Spacer(modifier = Modifier.height(12.dp))
-
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("Cycle", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     if (cycleDisplay != null) {
                         cycleDisplay.phase?.let { phase ->
                             Text("Estimated phase: ${phase.getDisplayName()}", fontSize = 14.sp)
-                            Text(phase.getDescription(), fontSize = 12.sp, color = Color.Gray)
+                            Text(phase.getDescription(), fontSize = 12.sp, color = trackerMuted())
                         } ?: Text(
                             when {
                                 cycleDisplay.isEstimatedPeriodOverdue ->
@@ -368,59 +384,78 @@ fun DashboardTab(
                                 else ->
                                     "Phase estimate needs your usual period and cycle lengths."
                             },
-                            fontSize = 12.sp,
-                            color = Color.Gray
+                            fontSize = 13.sp,
+                            color = trackerMuted()
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
                         cycleDisplay.nextPeriodPrediction?.let { nextPeriod ->
+                            val daysUntil = ChronoUnit.DAYS.between(
+                                LocalDate.now(ZoneId.systemDefault()),
+                                Instant.ofEpochMilli(nextPeriod).atZone(ZoneOffset.UTC).toLocalDate()
+                            )
                             Text(
                                 if (cycleDisplay.isEstimatedPeriodOverdue) {
                                     "Expected start date has passed: ${formatDate(nextPeriod)}"
                                 } else {
                                     "Estimated next period: ${formatDate(nextPeriod)}"
                                 },
-                                fontSize = 14.sp,
-                                color = Color.Gray
+                                fontSize = 14.sp
                             )
+                            if (!cycleDisplay.isEstimatedPeriodOverdue && daysUntil > 0) {
+                                Text(
+                                    "About $daysUntil days until that estimate.",
+                                    fontSize = 13.sp,
+                                    color = trackerMuted()
+                                )
+                            }
                             Text(
                                 "This date is based on your cycle history and may vary.",
                                 fontSize = 12.sp,
-                                color = Color.Gray
+                                color = trackerMuted()
                             )
                         } ?: Text(
                             "Add another period start or your usual cycle length to estimate the next date.",
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = trackerMuted()
                         )
                         fertile?.let { estimate ->
-                            Spacer(modifier = Modifier.height(8.dp))
+                            val dayFormat = DateTimeFormatter.ofPattern("MMM dd")
                             Text(
-                                "Estimated ovulation: ${estimate.ovulation.format(DateTimeFormatter.ofPattern("MMM dd"))}",
+                                "Estimated ovulation: ${estimate.ovulation.format(dayFormat)}",
                                 fontSize = 14.sp
                             )
                             Text(
-                                "Estimated fertile window: ${estimate.windowStart.format(DateTimeFormatter.ofPattern("MMM dd"))} – ${estimate.windowEnd.format(DateTimeFormatter.ofPattern("MMM dd"))}. A calendar cannot confirm ovulation.",
+                                "Estimated fertile window: ${estimate.windowStart.format(dayFormat)} – ${estimate.windowEnd.format(dayFormat)}. A calendar cannot confirm ovulation.",
                                 fontSize = 12.sp,
-                                color = Color.Gray
+                                color = trackerMuted()
                             )
                         }
+                        insightSummary?.let { summary ->
+                            Text(summary, fontSize = 12.sp, color = trackerMuted())
+                        }
                         if (inPmsWindow) {
-                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 "You are in the estimated week before a period. Logging mood and body changes here is the PMS record.",
                                 fontSize = 12.sp,
-                                color = Color.Gray
+                                color = trackerMuted()
                             )
+                        }
+                        val flowLabel = when (cycleDisplay.cycle.flowLevel) {
+                            1 -> "Light"
+                            2 -> "Medium"
+                            3 -> "Heavy"
+                            else -> null
+                        }
+                        if (flowLabel != null) {
+                            Text("Recorded flow: $flowLabel", fontSize = 13.sp)
                         }
                     } else {
                         Text(
                             "Log your most recent period to begin tracking.",
                             fontSize = 14.sp,
-                            color = Color.Gray
+                            color = trackerMuted()
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -431,6 +466,7 @@ fun DashboardTab(
                                 showStartDatePicker = true
                             },
                             enabled = cycleDisplay == null || cycleDisplay.cycle.endDate != null,
+                            colors = trackerButtonColors(),
                             modifier = Modifier.weight(1f)
                         ) { Text("Start Period") }
                         if (cycleDisplay != null && cycleDisplay.cycle.endDate == null) {
@@ -439,10 +475,62 @@ fun DashboardTab(
                                     endDatePickerState.selectedDateMillis = todayPickerMillis
                                     showEndDatePicker = true
                                 },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = trackerInk()),
                                 modifier = Modifier.weight(1f)
                             ) { Text("End Period") }
                         }
                     }
+                    if (cycleDisplay != null && cycleDisplay.cycle.endDate == null) {
+                        Text("Flow on this period", fontSize = 12.sp, color = trackerMuted())
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(1 to "Light", 2 to "Medium", 3 to "Heavy").forEach { (level, label) ->
+                                FilterChip(
+                                    selected = cycleDisplay.cycle.flowLevel == level,
+                                    onClick = { onSetFlow(level) },
+                                    label = { Text(label) }
+                                )
+                            }
+                            FilterChip(
+                                selected = false,
+                                onClick = { onLogSymptom(SymptomType.SPOTTING, 1, null) },
+                                label = { Text("Spotting") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            val todayStamp = com.example.myloveapp.services.localDateToUtcDateMillis(
+                LocalDate.now(ZoneId.systemDefault())
+            )
+            val todayMoods = recentMoods.filter { it.date == todayStamp }
+            val todaySymptoms = recentSymptoms.filter { it.date == todayStamp }
+            Card(modifier = Modifier.fillMaxWidth(), colors = trackerCardColors()) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("Logged today", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    if (todayMoods.isEmpty() && todaySymptoms.isEmpty()) {
+                        Text(
+                            "Mood, symptoms, energy and sleep are recorded on Log. Nothing is saved for today yet.",
+                            fontSize = 13.sp,
+                            color = trackerMuted()
+                        )
+                    } else {
+                        todayMoods.forEach { mood ->
+                            Text("Mood: ${mood.moodType.displayName}", fontSize = 13.sp)
+                        }
+                        todaySymptoms.forEach { symptom ->
+                            Text(
+                                "${symptomLabel(symptom)} · ${symptom.intensity}/5",
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    TextButton(onClick = onOpenLog) { Text("Log symptoms and mood") }
                 }
             }
         }
@@ -451,29 +539,34 @@ fun DashboardTab(
             predictedMood?.let { (mood, confidence) ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))
+                    colors = trackerCardColors()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Mood pattern estimate", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Spacer(modifier = Modifier.height(12.dp))
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Mood pattern estimate", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                         Text(
                             "Most common estimate: ${mood.displayName}",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Pattern match: ${(confidence * 100).toInt()}%", fontSize = 14.sp, color = Color.Gray)
-                        Text(mlConfidence, fontSize = 12.sp, color = Color.Gray)
+                        Text("Pattern match: ${(confidence * 100).toInt()}%", fontSize = 13.sp, color = trackerMuted())
+                        Text(mlConfidence, fontSize = 12.sp, color = trackerMuted())
                     }
                 }
             }
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("📊 Statistics", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Spacer(modifier = Modifier.height(12.dp))
+            val completedLengths = cycles.mapNotNull { cycle ->
+                val end = cycle.endDate ?: return@mapNotNull null
+                val days = ChronoUnit.DAYS.between(
+                    Instant.ofEpochMilli(cycle.startDate).atZone(ZoneOffset.UTC).toLocalDate(),
+                    Instant.ofEpochMilli(end).atZone(ZoneOffset.UTC).toLocalDate()
+                ) + 1
+                days.takeIf { it in 1..15 }
+            }
+            Card(modifier = Modifier.fillMaxWidth(), colors = trackerCardColors()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("From your records", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     Text(
                         avgCycleLength?.let { "Typical cycle length: $it days" }
                             ?: "Typical cycle length: add your usual length or log more periods",
@@ -481,6 +574,14 @@ fun DashboardTab(
                     )
                     typicalBleedingDays?.let {
                         Text("Usual period length: $it days", fontSize = 14.sp)
+                    }
+                    if (completedLengths.isNotEmpty()) {
+                        val average = completedLengths.average()
+                        Text(
+                            "Average recorded period: ${"%.1f".format(average)} days across ${completedLengths.size}.",
+                            fontSize = 13.sp,
+                            color = trackerMuted()
+                        )
                     }
                 }
             }
@@ -496,7 +597,7 @@ fun DashboardTab(
 
         if (suggestions.isNotEmpty()) {
             item {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = trackerCardColors()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Care notes", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         suggestions.forEach { note -> Text(note, fontSize = 13.sp) }
@@ -694,6 +795,7 @@ private fun CycleSetupDialog(
 /**
  * Log tab for entering moods and symptoms
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LogTab(
     hasCycle: Boolean,
@@ -704,8 +806,10 @@ fun LogTab(
     var selectedMood by remember { mutableStateOf<MoodType?>(null) }
     var notes by remember { mutableStateOf("") }
     var sleepHours by remember { mutableStateOf("") }
+    var sleepQuality by remember { mutableStateOf<Int?>(null) }
     var stressLevel by remember { mutableStateOf("") }
-    var selectedSymptom by remember { mutableStateOf<SymptomType?>(null) }
+    var energy by remember { mutableStateOf(3) }
+    var selectedSymptoms by remember { mutableStateOf(setOf<SymptomType>()) }
     var customSymptom by remember { mutableStateOf("") }
     var intensity by remember { mutableStateOf(3) }
     val parsedSleepHours = sleepHours.replace(',', '.').toFloatOrNull()
@@ -739,9 +843,9 @@ fun LogTab(
 
         item {
             Text(
-                text = "Log Mood",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+                text = "Mood",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp
             )
         }
         
@@ -785,7 +889,7 @@ fun LogTab(
                 OutlinedTextField(
                     value = sleepHours,
                     onValueChange = { sleepHours = it },
-                    label = { Text("Sleep Hours (0–24)") },
+                    label = { Text("Sleep hours (0–24)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = invalidSleepHours,
                     supportingText = { if (invalidSleepHours) Text("Enter a value from 0 to 24.") },
@@ -802,47 +906,85 @@ fun LogTab(
                 )
             }
         }
+
+        item {
+            Text("Sleep quality", fontSize = 14.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (1..5).forEach { level ->
+                    FilterChip(
+                        selected = sleepQuality == level,
+                        onClick = { sleepQuality = if (sleepQuality == level) null else level },
+                        label = { Text("$level") }
+                    )
+                }
+            }
+            Text("1 is poor, 5 is rested. Saved with today's mood.", fontSize = 12.sp, color = trackerMuted())
+        }
         
         item {
             Button(
                 onClick = {
                     selectedMood?.let { mood ->
+                        val savedNotes = buildString {
+                            append(notes.trim())
+                            sleepQuality?.let { quality ->
+                                if (isNotEmpty()) append('\n')
+                                append("Sleep quality: $quality/5")
+                            }
+                        }
                         onLogMood(
                             mood,
-                            notes,
+                            savedNotes,
                             if (sleepHours.isBlank()) null else parsedSleepHours,
                             if (stressLevel.isBlank()) null else parsedStressLevel
                         )
                         notes = ""
                         sleepHours = ""
                         stressLevel = ""
+                        sleepQuality = null
                         selectedMood = null
                     }
                 },
                 enabled = hasCycle && selectedMood != null && !invalidSleepHours && !invalidStressLevel,
+                colors = trackerButtonColors(),
                 modifier = Modifier.fillMaxWidth().testTag("log-mood-submit")
             ) {
                 Text("Log Mood")
             }
         }
+
+        item {
+            Text("Energy", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text("Level $energy of 5. This is what you record, not a diagnosis.", fontSize = 12.sp, color = trackerMuted())
+            Slider(
+                value = energy.toFloat(),
+                onValueChange = { energy = it.toInt().coerceIn(1, 5) },
+                valueRange = 1f..5f,
+                steps = 3
+            )
+            OutlinedButton(
+                onClick = { onLogSymptom(SymptomType.ENERGY, energy, null) },
+                enabled = hasCycle,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = trackerInk()),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Save energy") }
+        }
         
         item {
-            Divider(modifier = Modifier.padding(vertical = 16.dp))
+            HorizontalDivider()
         }
         
         item {
             Text(
-                text = "Log Symptom",
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+                text = "Symptoms",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp
             )
+            Text("Select every symptom that applies today.", fontSize = 13.sp, color = trackerMuted())
         }
         
-        item {
-            Text("Select Symptom:", fontSize = 14.sp)
-        }
         items(
-            items = SymptomType.entries.chunked(2),
+            items = SymptomType.entries.filter { it != SymptomType.ENERGY }.chunked(2),
             key = { row -> row.joinToString("-") { it.name } }
         ) { symptomRow ->
             Row(
@@ -851,17 +993,26 @@ fun LogTab(
             ) {
                 symptomRow.forEach { symptom ->
                     FilterChip(
-                        selected = selectedSymptom == symptom,
-                        onClick = { selectedSymptom = symptom },
+                        selected = symptom in selectedSymptoms,
+                        onClick = {
+                            selectedSymptoms = if (symptom in selectedSymptoms) {
+                                selectedSymptoms - symptom
+                            } else {
+                                selectedSymptoms + symptom
+                            }
+                        },
                         label = { Text(symptom.displayName, fontSize = 12.sp) },
                         modifier = Modifier.weight(1f).testTag("symptom-${symptom.name}")
                     )
+                }
+                if (symptomRow.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
         
         item {
-            if (selectedSymptom == SymptomType.OTHER) {
+            if (SymptomType.OTHER in selectedSymptoms) {
                 OutlinedTextField(
                     value = customSymptom,
                     onValueChange = { customSymptom = it.take(40) },
@@ -870,26 +1021,33 @@ fun LogTab(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            Text("Intensity: $intensity", fontSize = 14.sp)
+            Text("Severity: $intensity", fontSize = 14.sp)
+            Text("1 is mild, 5 is strong. The same rating is saved for each selected symptom.", fontSize = 12.sp, color = trackerMuted())
             Slider(
                 value = intensity.toFloat(),
-                onValueChange = { intensity = it.toInt() },
+                onValueChange = { intensity = it.toInt().coerceIn(1, 5) },
                 valueRange = 1f..5f,
                 steps = 3
             )
         }
         
         item {
+            val otherNeedsName = SymptomType.OTHER in selectedSymptoms && customSymptom.isBlank()
             Button(
                 onClick = {
-                    selectedSymptom?.let { symptom ->
-                        onLogSymptom(symptom, intensity, customSymptom)
-                        selectedSymptom = null
-                        customSymptom = ""
-                        intensity = 3
+                    selectedSymptoms.forEach { symptom ->
+                        onLogSymptom(
+                            symptom,
+                            intensity,
+                            if (symptom == SymptomType.OTHER) customSymptom else null
+                        )
                     }
+                    selectedSymptoms = emptySet()
+                    customSymptom = ""
+                    intensity = 3
                 },
-                enabled = hasCycle && selectedSymptom != null,
+                enabled = hasCycle && selectedSymptoms.isNotEmpty() && !otherNeedsName,
+                colors = trackerButtonColors(),
                 modifier = Modifier.fillMaxWidth().testTag("log-symptom-submit")
             ) {
                 Text("Log Symptom")
@@ -1109,13 +1267,15 @@ fun HistoryTab(
                                 fontSize = 11.sp,
                                 color = Color.Gray
                             )
-                            val flowLabel = when (cycle.flowLevel) {
-                                1 -> "Light"
-                                2 -> "Medium"
-                                3 -> "Heavy"
-                                else -> "Not recorded"
-                            }
-                            Text(text = "Flow: $flowLabel", fontSize = 13.sp)
+                        }
+                        val flowLabel = when (cycle.flowLevel) {
+                            1 -> "Light"
+                            2 -> "Medium"
+                            3 -> "Heavy"
+                            else -> "Not recorded"
+                        }
+                        Text(text = "Flow: $flowLabel", fontSize = 13.sp)
+                        if (cycle.legacyMenstrualId != null) {
                             LegacyRecordFormatter.formatMood(cycle.legacyMood)?.let { mood ->
                                 Text(text = "Mood: $mood", fontSize = 13.sp)
                             }
@@ -1144,6 +1304,32 @@ fun HistoryTab(
 /**
  * Helper function to format date
  */
+@Composable
+private fun trackerCardColors(): CardColors {
+    val dark = isSystemInDarkTheme()
+    return CardDefaults.cardColors(
+        containerColor = if (dark) Color(0xFF2C2C30) else Color(0xFFF4F2F6),
+        contentColor = if (dark) Color(0xFFF3F0F4) else Color(0xFF1C1B1F)
+    )
+}
+
+@Composable
+private fun trackerInk(): Color =
+    if (isSystemInDarkTheme()) Color(0xFFF3F0F4) else Color(0xFF1C1B1F)
+
+@Composable
+private fun trackerMuted(): Color =
+    if (isSystemInDarkTheme()) Color(0xFFC8C4CE) else Color(0xFF4A4450)
+
+@Composable
+private fun trackerButtonColors(): ButtonColors {
+    val dark = isSystemInDarkTheme()
+    return ButtonDefaults.buttonColors(
+        containerColor = if (dark) Color(0xFFE7D3B0) else Color(0xFF5C4A32),
+        contentColor = if (dark) Color(0xFF2A2118) else Color(0xFFFFFBF7)
+    )
+}
+
 private fun formatPickerDate(timestamp: Long): String {
     val localDate = Instant.ofEpochMilli(timestamp).atZone(ZoneOffset.UTC).toLocalDate()
     return localDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy", java.util.Locale.getDefault()))

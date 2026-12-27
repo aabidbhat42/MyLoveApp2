@@ -448,6 +448,24 @@ class CycleTrackerViewModel(
         }
     }
 
+    fun setFlowLevel(level: Int) {
+        viewModelScope.launch {
+            try {
+                val cycle = repository.getCurrentCycle()
+                if (cycle == null || cycle.endDate != null) {
+                    _uiState.value = _uiState.value.copy(
+                        error = "Flow can be recorded on the period that is still open."
+                    )
+                    return@launch
+                }
+                repository.updateCycle(cycle.copy(flowLevel = level.coerceIn(1, 3)))
+                _uiState.value = _uiState.value.copy(successMessage = "Flow recorded", error = null)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = "Could not save flow: ${e.message}")
+            }
+        }
+    }
+
     fun predictMoodForDay(cycleDay: Int, sleepHours: Float? = null, stressLevel: Int? = null) {
         viewModelScope.launch {
             val profile = profileRepository.getProfile()

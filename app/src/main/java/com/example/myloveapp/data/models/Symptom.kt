@@ -38,7 +38,7 @@ enum class SymptomType(val displayName: String, val pmsRelated: Boolean = false)
     BLOATING("Bloating", true),
     FATIGUE("Fatigue", true),
     MOOD_SWINGS("Mood swings", true),
-    BACKACHE("Backache", true),
+    BACKACHE("Back pain", true),
     BREAST_TENDERNESS("Breast tenderness", true),
     NAUSEA("Nausea"),
     OTHER("Something else"),
@@ -47,6 +47,8 @@ enum class SymptomType(val displayName: String, val pmsRelated: Boolean = false)
     CRAVINGS("Cravings", true),
     INSOMNIA("Trouble sleeping", true),
     PELVIC_PAIN("Pelvic pain"),
-    DISCHARGE("Discharge")
+    DISCHARGE("Discharge"),
+    APPETITE("Appetite changes"),
+    ENERGY("Energy")
 }
 
