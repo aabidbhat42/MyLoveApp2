@@ -66,10 +66,11 @@ jobs:
             adb shell cmd alarm set-timezone UTC || true
             adb logcat -G 16M || true
             adb logcat -c || true
-            ./gradlew --max-workers=2 connectedDebugAndroidTest > /tmp/android-test.log 2>&1 || (cat /tmp/android-test.log; if grep -Eq 'Failed to install|before system providers|Starting 0 tests' /tmp/android-test.log; then echo 'package install raced boot; retrying once'; sleep 20; adb wait-for-device; ./gradlew --max-workers=2 connectedDebugAndroidTest || (adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1); else adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1; fi)
+            ./gradlew --max-workers=2 connectedDebugAndroidTest > /tmp/android-test.log 2>&1 || (cat /tmp/android-test.log; if grep -Eq 'Failed to install|before system providers|Starting 0 tests|Can.t find service: package' /tmp/android-test.log; then echo 'Android emulator system services were unavailable; rebooting before one retry'; adb reboot || true; adb wait-for-device; boot_ok=0; stable=0; i=0; while [ "$i" -lt 60 ]; do i=$((i+1)); boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true); service_state=$(adb shell service check package 2>/dev/null || true); if [ "$boot" = "1" ] && echo "$service_state" | grep -q 'found'; then stable=$((stable+1)); else stable=0; fi; if [ "$stable" -ge 3 ]; then echo "Android package service is ready after reboot (attempt $i)"; boot_ok=1; break; fi; sleep 3; done; test "$boot_ok" = 1; ./gradlew --max-workers=2 connectedDebugAndroidTest || (adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1); else adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1; fi)
             cat /tmp/android-test.log
 
       - name: Prepare release signing
+        if: ${{ always() && !cancelled() }}
         id: release-signing
         shell: bash
         env:
@@ -126,11 +127,12 @@ jobs:
           exit 1
 
       - name: Upload debug APK
+        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          if-no-files-found: warn
 
       - name: Remove temporary release keystore
         if: always()
@@ -138,7 +140,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/myloveapp-upload-key.p12"
 
       - name: Upload signed release APK
-        if: steps.release-signing.outputs.enabled == 'true'
+        if: ${{ always() && !cancelled() && steps.release-signing.outputs.enabled == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: signed-release-apk
@@ -147,7 +149,7 @@ jobs:
           retention-days: 30
 
       - name: Upload unsigned release APK (CI only)
-        if: steps.release-signing.outputs.enabled != 'true'
+        if: ${{ always() && !cancelled() && steps.release-signing.outputs.enabled != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-release-apk
