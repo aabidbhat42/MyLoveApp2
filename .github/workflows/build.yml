@@ -3,6 +3,7 @@ name: Android build
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -68,6 +69,43 @@ jobs:
             ./gradlew --max-workers=2 connectedDebugAndroidTest > /tmp/android-test.log 2>&1 || (cat /tmp/android-test.log; if grep -Eq 'Failed to install|before system providers|Starting 0 tests' /tmp/android-test.log; then echo 'package install raced boot; retrying once'; sleep 20; adb wait-for-device; ./gradlew --max-workers=2 connectedDebugAndroidTest || (adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1); else adb logcat -d -v threadtime -b crash -b main -b system > /tmp/reminder-logcat.txt; echo '--- reminder log ---'; grep -E 'CycleReminder|NotificationService|CycleTest|FATAL EXCEPTION|Force finishing|Bad notification|StatusBarIcon|create icon|permissions revoked' /tmp/reminder-logcat.txt | tail -n 200 || true; echo '--- process deaths ---'; grep 'has died' /tmp/reminder-logcat.txt | grep -E 'myloveapp|systemui|system_server' | tail -n 40 || true; exit 1; fi)
             cat /tmp/android-test.log
 
+      - name: Prepare release signing
+        id: release-signing
+        shell: bash
+        env:
+          MYLOVEAPP_UPLOAD_KEYSTORE_BASE64: ${{ secrets.MYLOVEAPP_UPLOAD_KEYSTORE_BASE64 }}
+          MYLOVEAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.MYLOVEAPP_UPLOAD_STORE_PASSWORD }}
+          MYLOVEAPP_UPLOAD_KEY_ALIAS: ${{ secrets.MYLOVEAPP_UPLOAD_KEY_ALIAS }}
+          MYLOVEAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.MYLOVEAPP_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          values=( "$MYLOVEAPP_UPLOAD_KEYSTORE_BASE64" "$MYLOVEAPP_UPLOAD_STORE_PASSWORD" "$MYLOVEAPP_UPLOAD_KEY_ALIAS" "$MYLOVEAPP_UPLOAD_KEY_PASSWORD" )
+          present=0
+          for value in "${values[@]}"; do
+            if [[ -n "$value" ]]; then present=$((present + 1)); fi
+          done
+
+          if [[ "$present" -eq 0 ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets are not configured; the CI release build will remain unsigned."
+          elif [[ "$present" -ne 4 ]]; then
+            echo "All four MYLOVEAPP_UPLOAD_* signing secrets must be configured together." >&2
+            exit 1
+          else
+            key_path="$RUNNER_TEMP/myloveapp-upload-key.p12"
+            printf '%s' "$MYLOVEAPP_UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$key_path"
+            test -s "$key_path"
+            keytool -list -keystore "$key_path" -storetype PKCS12 -storepass "$MYLOVEAPP_UPLOAD_STORE_PASSWORD" -alias "$MYLOVEAPP_UPLOAD_KEY_ALIAS" >/dev/null
+            {
+              echo "RELEASE_STORE_FILE=$key_path"
+              echo "RELEASE_STORE_PASSWORD=$MYLOVEAPP_UPLOAD_STORE_PASSWORD"
+              echo "RELEASE_KEY_ALIAS=$MYLOVEAPP_UPLOAD_KEY_ALIAS"
+              echo "RELEASE_KEY_PASSWORD=$MYLOVEAPP_UPLOAD_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing keystore validated."
+          fi
+
       - name: Build debug and release APKs
         if: ${{ always() && !cancelled() }}
         shell: bash
@@ -94,9 +132,25 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Upload release APK
+      - name: Remove temporary release keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/myloveapp-upload-key.p12"
+
+      - name: Upload signed release APK
+        if: steps.release-signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: release-apk
+          name: signed-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unsigned release APK (CI only)
+        if: steps.release-signing.outputs.enabled != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-release-apk
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: warn
+          retention-days: 30
