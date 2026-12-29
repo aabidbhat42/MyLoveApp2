@@ -4,12 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,11 +34,15 @@ import com.example.myloveapp.data.models.Cycle
 import com.example.myloveapp.data.models.getDisplayName
 import com.example.myloveapp.services.CalendarMark
 import com.example.myloveapp.services.CycleInsight
+import com.example.myloveapp.services.CycleRecordCharts
 import com.example.myloveapp.services.CycleTrackerService
+import com.example.myloveapp.services.DatedLength
+import com.example.myloveapp.services.SymptomCount
 import com.example.myloveapp.services.marksForDate
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -147,39 +154,42 @@ private fun LegendDot(color: Color, label: String) {
 
 @Composable
 fun CycleInsightCard(insight: CycleInsight, modifier: Modifier = Modifier) {
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Cycle insights", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(insight.summary, fontSize = 14.sp)
-            val variation = insight.variation
-            if (variation.shortest != null && variation.longest != null) {
-                Text(
-                    "Recent gaps: ${variation.shortest}–${variation.longest} days.",
-                    fontSize = 13.sp,
-                    color = Color.Gray
-                )
-            }
-            if (insight.phaseMoods.isNotEmpty()) {
-                Text("Moods logged by estimated phase", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                insight.phaseMoods.forEach { row ->
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Cycle insights", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(insight.summary, fontSize = 14.sp)
+                val variation = insight.variation
+                if (variation.shortest != null && variation.longest != null) {
                     Text(
-                        "${row.phase.getDisplayName()}: ${row.mood.displayName} (${row.count})",
+                        "Recent gaps: ${variation.shortest}–${variation.longest} days.",
+                        fontSize = 13.sp,
+                        color = Color.Gray
+                    )
+                }
+                if (insight.phaseMoods.isNotEmpty()) {
+                    Text("Moods logged by estimated phase", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    insight.phaseMoods.forEach { row ->
+                        Text(
+                            "${row.phase.getDisplayName()}: ${row.mood.displayName} (${row.count})",
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                if (insight.frequentSymptoms.isNotEmpty()) {
+                    Text("Most logged symptoms", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        insight.frequentSymptoms.joinToString { "${it.first} ×${it.second}" },
                         fontSize = 13.sp
                     )
                 }
-            }
-            if (insight.frequentSymptoms.isNotEmpty()) {
-                Text("Most logged symptoms", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(
-                    insight.frequentSymptoms.joinToString { "${it.first} ×${it.second}" },
-                    fontSize = 13.sp
-                )
-            }
-            if (insight.pmsSymptoms.isNotEmpty()) {
-                Text("Logged in the estimated PMS window", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(insight.pmsSymptoms.joinToString { it.first }, fontSize = 13.sp)
+                if (insight.pmsSymptoms.isNotEmpty()) {
+                    Text("Logged in the estimated PMS window", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(insight.pmsSymptoms.joinToString { it.first }, fontSize = 13.sp)
+                }
             }
         }
+        RecordChartsCard(insight.records)
     }
 }
 
@@ -207,4 +217,114 @@ fun CycleEducationCard(modifier: Modifier = Modifier) {
 @Composable
 private fun EducationLine(text: String) {
     Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+}
+
+@Composable
+fun RecordChartsCard(charts: CycleRecordCharts, modifier: Modifier = Modifier) {
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("From saved records", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(
+                "Bars count only what was logged. They are not predictions.",
+                fontSize = 13.sp,
+                color = Color.Gray
+            )
+            charts.statements.forEach { line ->
+                Text(line, fontSize = 14.sp)
+            }
+            if (charts.cycleLengths.isEmpty()) {
+                Text(
+                    "Cycle length appears after two period starts, 10 to 90 days apart.",
+                    fontSize = 13.sp,
+                    color = Color.Gray
+                )
+            } else {
+                LengthBars(
+                    title = "Cycle length",
+                    caption = "Days from one period start to the next",
+                    rows = charts.cycleLengths
+                )
+            }
+            if (charts.periodLengths.isEmpty()) {
+                Text(
+                    "Period length appears after a period has an end date.",
+                    fontSize = 13.sp,
+                    color = Color.Gray
+                )
+            } else {
+                LengthBars(
+                    title = "Period length",
+                    caption = "Completed periods with an end date",
+                    rows = charts.periodLengths
+                )
+            }
+            if (charts.symptomCounts.isEmpty()) {
+                Text(
+                    "Symptom counts appear after a symptom is logged.",
+                    fontSize = 13.sp,
+                    color = Color.Gray
+                )
+            } else {
+                CountBars(charts.symptomCounts)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LengthBars(title: String, caption: String, rows: List<DatedLength>) {
+    val maxDays = rows.maxOf { it.days }.coerceAtLeast(1)
+    val formatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(caption, fontSize = 12.sp, color = Color.Gray)
+        rows.forEach { row ->
+            MetricBar(
+                label = row.start.format(formatter),
+                value = "${row.days}d",
+                fraction = row.days / maxDays.toFloat()
+            )
+        }
+    }
+}
+
+@Composable
+private fun CountBars(rows: List<SymptomCount>) {
+    val maxCount = rows.maxOf { it.count }.coerceAtLeast(1)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Symptom counts", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text("Each saved symptom log", fontSize = 12.sp, color = Color.Gray)
+        rows.forEach { row ->
+            MetricBar(
+                label = row.label,
+                value = row.count.toString(),
+                fraction = row.count / maxCount.toFloat()
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricBar(label: String, value: String, fraction: Float) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction.coerceIn(0.04f, 1f))
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+    }
 }
